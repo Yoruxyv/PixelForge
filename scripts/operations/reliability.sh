@@ -81,9 +81,18 @@ for _ in {1..40}; do
 done
 (( stable>=3 ))
 k top pods
+observe() {
+  local password
+  password=$(k get secret grafana -o jsonpath='{.data.password}' | base64 -d)
+  GRAFANA_PASSWORD="$password" node frontend/scripts/observe.mjs "$1"
+}
+sleep 25
+observe baseline
 go build -o "$RUNNER_TEMP/pf-load" scripts/operations/load.go
 "$RUNNER_TEMP/pf-load" > evidence/load.log &
 load=$!
+(sleep 95 && observe load) &
+capture=$!
 crossed=0
 scaled=0
 while kill -0 "$load" 2>/dev/null; do
@@ -94,6 +103,7 @@ while kill -0 "$load" 2>/dev/null; do
 done
 wait "$load"
 unset load
+wait "$capture"
 cat evidence/load.log
 (( crossed && scaled ))
 for _ in {1..50}; do
@@ -102,6 +112,8 @@ for _ in {1..50}; do
   sleep 6
 done
 (( cpu>=0 && cpu<60 && desired==2 && count==2 ))
+sleep 20
+observe recovery
 kill "$monitor"
 wait "$monitor" || true
 awk '$2!=200{print;bad++} END{print NR,"HTTP samples,",bad+0,"failures"; exit (NR<100 || bad>0)}' evidence/http.log

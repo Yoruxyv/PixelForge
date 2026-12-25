@@ -271,6 +271,7 @@ jobs:
 
   operations:
     name: Verify container recovery and delivery
+    # The cluster harness is restricted to disposable GitHub-hosted runners.
     needs: quality-gate
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -293,6 +294,7 @@ jobs:
         run: bash scripts/operations/scan.sh
       - name: Rehearse on kind without registry credentials
         if: ${{ !cancelled() && steps.compose.outcome == 'success' && (github.event_name == 'pull_request' || github.ref != 'refs/heads/master') }}
+        timeout-minutes: 32
         run: bash scripts/operations/cluster.sh
       - name: Save scanned images for the trusted publisher
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
@@ -363,6 +365,7 @@ jobs:
           FRONTEND: ${{ needs.publish.outputs.frontend }}
           BACKEND: ${{ needs.publish.outputs.backend }}
           PULL_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 32
         run: bash scripts/operations/cluster.sh
       - uses: actions/upload-artifact@v4
         if: always()
