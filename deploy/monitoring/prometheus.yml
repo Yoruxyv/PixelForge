@@ -1,0 +1,35 @@
+global:
+  scrape_interval: 10s
+  scrape_timeout: 5s
+scrape_configs:
+  - job_name: nginx
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: {names: [pixelforge]}
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app, __meta_kubernetes_pod_container_port_name, __meta_kubernetes_pod_ready]
+        regex: frontend;metrics;true
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [pod]
+        target_label: instance
+  - job_name: state
+    static_configs:
+      - targets: ['state:8080']
+  - job_name: resources
+    kubernetes_sd_configs:
+      - role: node
+    scheme: https
+    metrics_path: /metrics/resource
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tls_config:
+      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_node_name]
+        target_label: instance
+    metric_relabel_configs:
+      - source_labels: [namespace]
+        regex: pixelforge
+        action: keep
