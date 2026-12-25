@@ -114,3 +114,4 @@ k port-forward service/prometheus 19090:9090 > "$work/prom.log" 2>&1 &
 k port-forward service/grafana 13000:3000 > "$work/grafana.log" 2>&1 &
 (cd frontend && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium)
 bash scripts/operations/reliability.sh
+node frontend/scripts/report.mjs

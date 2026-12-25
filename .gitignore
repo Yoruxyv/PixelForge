@@ -268,3 +268,6 @@ frontend/test-results/
 
 # Lighthouse
 frontend/lighthouse-reports/
+
+# Local operational captures and rendered reports
+/evidence/

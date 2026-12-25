@@ -331,6 +331,10 @@ The aggregate **Quality gate** passes only when all required checks pass. These 
 
 <a id="security-notes"></a>
 
+### Optional Kubernetes and operations
+
+Use the [operator guide](docs/OPERATIONS.md) for PostgreSQL backup and isolated restore, kind deployment, automatic scaling, recovery tests, CI/CD, Prometheus, Grafana, security, troubleshooting and cleanup. The [acceptance ledger](docs/uas/matrix.md) identifies the evidence for each check. Native development and Docker Compose require no cluster. Hosted PR checks use local images. Trusted master builds publish to GHCR and verify digests in a disposable cluster.
+
 ## 🔒 Security Notes
 
 - Fresh Turnstile verification before every AI job initialization and feedback submission
