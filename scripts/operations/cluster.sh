@@ -3,6 +3,9 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 umask 077
+# Do not propagate the registry token to downloads, builds or evidence tools.
+pull_token=${PULL_TOKEN:-}
+unset PULL_TOKEN
 mkdir -p evidence
 exec > >(tee evidence/cluster.log) 2>&1
 work=$(mktemp -d)
@@ -17,7 +20,7 @@ cleanup() {
   k get events --sort-by=.metadata.creationTimestamp > evidence/cluster-events.txt
   k get pv -o wide > evidence/volumes.txt
   cat evidence/status.txt
-  k logs -l app=frontend -c frontend --tail=15 --prefix 2>&1 | tail -40
+  # Avoid exporting arbitrary request URLs or authorization data.
   kind delete cluster --name pf-ci
   rm -rf "$work"
 }
@@ -46,14 +49,21 @@ sed -i '/- --metric-resolution=15s/a\        - --kubelet-insecure-tls' "$work/me
 kubectl apply -f "$work/metrics.yaml"
 cp -r deploy "$work/"
 sed -i 's@ca_file: .*@insecure_skip_verify: true@' "$work/deploy/monitoring/prometheus.yml"
-if [[ -n "${PULL_TOKEN:-}" ]]; then
+if [[ -n "$pull_token" ]]; then
   [[ "$FRONTEND" == ghcr.io/*@sha256:* && "$BACKEND" == ghcr.io/*@sha256:* ]]
   export DOCKER_CONFIG="$work/docker"
   mkdir -p "$DOCKER_CONFIG"
-  echo "$PULL_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-  unset PULL_TOKEN
+  echo "$pull_token" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+  unset pull_token
   k create secret generic ghcr --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$DOCKER_CONFIG/config.json"
-  k patch serviceaccount default -p '{"imagePullSecrets":[{"name":"ghcr"}]}'
+  for app in frontend backend; do
+    echo "  - target: {kind: Deployment, name: $app}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{name: ghcr}]" >> "$work/pulls"
+  done
+  sed -i "/^patches:/r $work/pulls" "$work/deploy/monitoring/kustomization.yaml"
   docker logout ghcr.io
 else
   kind load docker-image --name pf-ci "$FRONTEND" "$BACKEND"
