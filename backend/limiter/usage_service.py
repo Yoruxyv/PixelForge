@@ -4,22 +4,45 @@ This service implements 24-hour feature usage accounting on top of
 ``UsageRepository``. Usage is tracked per ``client_ip:feature`` key so each AI
 tool can have independent limits.
 
-The service intentionally fails open for some database read failures to avoid
-blocking all users during transient database issues. Write failures are logged
-but do not interrupt already accepted processing.
+Quota reads and reservations fail closed while storage is unavailable.
 """
 
+import asyncio
 import logging
+from contextlib import asynccontextmanager
+
+import asyncpg
+from fastapi import HTTPException
 
 from core.config import settings
 from database.db_pool import get_db_pool
 from repository.usage_repo import UsageRepository
+from utils.error import codes
+from utils.error.responses import build_error_payload
 
 logger = logging.getLogger(__name__)
 
 
 WINDOW_HOURS = 24
 WINDOW_MS = WINDOW_HOURS * 60 * 60 * 1000
+
+
+@asynccontextmanager
+async def _quota_connection():
+    """Bound the whole operation, including pool acquisition and commit."""
+    try:
+        async with asyncio.timeout(4):
+            pool = get_db_pool()
+            if pool is None:
+                raise ConnectionError("Usage pool unavailable")
+            async with pool.acquire() as connection:
+                yield connection
+    except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
+        logger.warning("Quota storage unavailable (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail=build_error_payload(codes.INTERNAL_ERROR, "Usage temporarily unavailable."),
+        ) from exc
 
 
 class UsageService:
@@ -65,63 +88,22 @@ class UsageService:
         if limit_24h <= 0:
             return False
 
-        pool = get_db_pool()
-
-        if pool is None:
-            logger.error("DB pool not initialized. Failing open for daily limit check.")
-            return True
-
-        feature_ip = cls._get_feature_key(
-            ip_address,
-            feature,
-        )
-
-        try:
-            async with pool.acquire() as conn:
-                used = await UsageRepository.get_usage_sum(
-                    conn,
-                    feature_ip,
-                )
-
-                return used < limit_24h
-
-        except Exception:
-            logger.exception("Database error during limit check. Failing open.")
-            return True
+        async with _quota_connection() as conn:
+            return (
+                await UsageRepository.get_usage_sum(conn, cls._get_feature_key(ip_address, feature))
+                < limit_24h
+            )
 
     @classmethod
-    async def increment_daily_limit(
-        cls,
-        ip_address: str,
-        feature: str,
-    ) -> None:
-        """Record one accepted feature usage.
-
-        Args:
-            ip_address:
-                Client identifier.
-            feature:
-                Feature whose counter should be incremented.
-        """
-        pool = get_db_pool()
-
-        if pool is None:
-            return
-
-        feature_ip = cls._get_feature_key(
-            ip_address,
-            feature,
-        )
-
-        try:
-            async with pool.acquire() as conn:
-                await UsageRepository.increment_usage(
-                    conn,
-                    feature_ip,
-                )
-
-        except Exception:
-            logger.exception("Database error during usage increment.")
+    async def reserve_daily_limit(cls, ip_address: str, limit_24h: int, feature: str) -> bool:
+        """Serialize concurrent admissions even when the first bucket does not exist."""
+        key = cls._get_feature_key(ip_address, feature)
+        async with _quota_connection() as conn, conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", key)
+            if await UsageRepository.get_usage_sum(conn, key) >= limit_24h:
+                return False
+            await UsageRepository.increment_usage(conn, key)
+            return True
 
     @classmethod
     async def decrement_daily_limit(
@@ -140,6 +122,7 @@ class UsageService:
         pool = get_db_pool()
 
         if pool is None:
+            logger.error("Quota refund failed: pool unavailable.")
             return
 
         feature_ip = cls._get_feature_key(
@@ -184,51 +167,28 @@ class UsageService:
                 "reset_timestamp": None,
             }
 
-        pool = get_db_pool()
+        async with _quota_connection() as conn:
+            rec = await UsageRepository.get_usage_and_oldest_bucket(
+                conn, cls._get_feature_key(ip_address, feature)
+            )
 
-        if pool is None:
-            return {
-                "uses_remaining": limit_24h,
-                "reset_timestamp": None,
-            }
+        used = rec["used"] if rec and rec["used"] is not None else 0
 
-        feature_ip = cls._get_feature_key(
-            ip_address,
-            feature,
+        oldest_ms = rec["oldest_bucket_ms"] if rec else None
+
+        uses_remaining = max(
+            0,
+            limit_24h - used,
         )
 
-        try:
-            async with pool.acquire() as conn:
-                rec = await UsageRepository.get_usage_and_oldest_bucket(
-                    conn,
-                    feature_ip,
-                )
+        reset_timestamp = (
+            int(oldest_ms + WINDOW_MS) if used >= limit_24h and oldest_ms is not None else None
+        )
 
-            used = rec["used"] if rec and rec["used"] is not None else 0
-
-            oldest_ms = rec["oldest_bucket_ms"] if rec else None
-
-            uses_remaining = max(
-                0,
-                limit_24h - used,
-            )
-
-            reset_timestamp = (
-                int(oldest_ms + WINDOW_MS) if used >= limit_24h and oldest_ms is not None else None
-            )
-
-            return {
-                "uses_remaining": uses_remaining,
-                "reset_timestamp": reset_timestamp,
-            }
-
-        except Exception:
-            logger.exception("Failed to get usage status.")
-
-            return {
-                "uses_remaining": limit_24h,
-                "reset_timestamp": None,
-            }
+        return {
+            "uses_remaining": uses_remaining,
+            "reset_timestamp": reset_timestamp,
+        }
 
     @classmethod
     async def run_database_cleanup(cls) -> int:

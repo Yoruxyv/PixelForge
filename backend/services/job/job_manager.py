@@ -38,9 +38,8 @@ class JobManager:
 
         Flow:
             1. Reserve queue capacity.
-            2. Check feature usage limit.
-            3. Release queue capacity if limit fails.
-            4. Increment usage after successful reservation.
+            2. Check and reserve usage in one transaction.
+            3. Release queue capacity on denial, failure or cancellation.
 
         Args:
             job_id:
@@ -57,17 +56,16 @@ class JobManager:
         """
         await QueueService.reserve_slot(job_id)
 
-        limit = settings.FEATURE_LIMITS[feature]
-
-        is_allowed = await UsageService.check_daily_limit(
-            client_ip,
-            limit_24h=limit,
-            feature=feature,
-        )
+        is_allowed = False
+        try:
+            is_allowed = await UsageService.reserve_daily_limit(
+                client_ip, settings.FEATURE_LIMITS[feature], feature
+            )
+        finally:
+            if not is_allowed:
+                await QueueService.release_slot(job_id)
 
         if not is_allowed:
-            await QueueService.release_slot(job_id)
-
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=build_error_payload(
@@ -75,11 +73,6 @@ class JobManager:
                     "Usage limit reached for this feature.",
                 ),
             )
-
-        await UsageService.increment_daily_limit(
-            client_ip,
-            feature=feature,
-        )
 
     @classmethod
     async def _handle_job_failure(
