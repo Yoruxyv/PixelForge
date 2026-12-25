@@ -268,3 +268,105 @@ jobs:
           TYPING: ${{ needs.backend-baseline.result }}
           COMPATIBILITY: ${{ needs.backend-compatibility.result }}
         run: '[[ "$FRONTEND" == success && "$E2E" == success && "$LIGHTHOUSE" == success && "$BACKEND" == success && "$TYPING" == success && "$COMPATIBILITY" == success ]]'
+
+  operations:
+    name: Verify container recovery and delivery
+    needs: quality-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      FRONTEND: pixelforge/frontend:${{ github.sha }}
+      BACKEND: pixelforge/backend:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Build and exercise Compose
+        id: compose
+        run: |
+          set -eo pipefail
+          mkdir evidence
+          git log -1 --format=%H > evidence/revision.txt
+          bash scripts/operations/compose.sh 2>&1 | tee evidence/compose.log
+      - name: Verify image identities and scan for fixed critical vulnerabilities
+        run: bash scripts/operations/scan.sh
+      - name: Rehearse on kind without registry credentials
+        if: ${{ !cancelled() && steps.compose.outcome == 'success' && (github.event_name == 'pull_request' || github.ref != 'refs/heads/master') }}
+        run: bash scripts/operations/cluster.sh
+      - name: Save scanned images for the trusted publisher
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        run: docker save "$FRONTEND" "$BACKEND" -o "$RUNNER_TEMP/images.tar"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        with:
+          name: images-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/images.tar
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-${{ github.sha }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 30
+
+  publish:
+    needs: operations
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'Yoruxyv/PixelForge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      packages: write
+      contents: read
+    outputs:
+      frontend: ${{ steps.push.outputs.frontend }}
+      backend: ${{ steps.push.outputs.backend }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: images-${{ github.sha }}-${{ github.run_attempt }}
+      - run: docker load -i images.tar
+      - name: Publish exact scanned images to GHCR
+        id: push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          trap 'docker logout ghcr.io' EXIT
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for app in frontend backend; do
+            repo="ghcr.io/${GITHUB_REPOSITORY,,}-$app"
+            tag="$repo:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker tag "pixelforge/$app:$GITHUB_SHA" "$tag"
+            docker push "$tag" | tee push.log
+            digest=$(awk '/digest: sha256:/ {print $3}' push.log)
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            echo "$app=$repo@$digest" >> "$GITHUB_OUTPUT"
+            echo "$tag → $repo@$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Pull published digests in a fresh ephemeral cluster
+        env:
+          FRONTEND: ${{ needs.publish.outputs.frontend }}
+          BACKEND: ${{ needs.publish.outputs.backend }}
+          PULL_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/operations/cluster.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: delivery-${{ github.sha }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 30

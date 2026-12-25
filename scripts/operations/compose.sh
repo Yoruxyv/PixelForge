@@ -45,3 +45,7 @@ snapshot recovery > "$work/restored"
 diff -u "$work/before" "$work/restored"
 echo "Restored matching usage rows: $(wc -l < "$work/restored")"
 curl -fsS --max-time 8 http://127.0.0.1:18080/api/usage | jq -e 'has("uses_remaining")'
+if [[ -n "${GITHUB_SHA:-}" ]]; then
+  docker tag "$(dc images -q frontend)" "$FRONTEND"
+  docker tag "$(dc images -q backend)" "$BACKEND"
+fi
