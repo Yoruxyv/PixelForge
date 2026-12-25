@@ -52,9 +52,14 @@ try {
   }
   const page = await context.newPage();
   await page.goto('http://127.0.0.1:18081/', { waitUntil: 'domcontentloaded' });
-  await page.locator('#root a, #root button').first().waitFor();
+  await page.getByRole('link', { name: 'Enter the image editor' }).waitFor();
+  await page.waitForFunction(() => [...document.images].some(image =>
+    image.currentSrc.includes('/demo/') && image.complete && image.naturalWidth > 0
+  ));
+  await page.evaluate(() => document.fonts.ready);
   assert.match(await page.title(), /PixelForge/i);
   await page.screenshot({ path: `evidence/app-${phase}.png` });
+  await page.waitForTimeout(2000);
   await page.goto(grafana + '/d/pixelforge/pixelforge-operations?kiosk');
   await page.getByText('Working memory', { exact: true }).first().waitFor();
   await page.locator('canvas').first().waitFor();

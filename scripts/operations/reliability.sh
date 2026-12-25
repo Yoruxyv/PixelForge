@@ -9,6 +9,11 @@ ready() {
   pods | jq -r '.items[] | select(.metadata.deletionTimestamp==null and
     any(.status.conditions[]?; .type=="Ready" and .status=="True")) | .metadata.uid' | sort
 }
+image_id() {
+  pods | jq -er '[.items[] | select(.metadata.deletionTimestamp==null) |
+    .status.containerStatuses[] | select(.name=="frontend" and .ready).imageID] |
+    unique | select(length==1) | .[0] | select(length>0)'
+}
 rollout() {
   k rollout status deploy/frontend --timeout=180s
   k get deployment frontend -o json | jq -e --arg ref "$1" '
@@ -17,7 +22,9 @@ rollout() {
     [.items[] | select(.metadata.deletionTimestamp==null)] |
     length>=2 and all(.[]; any(.spec.containers[]; .name=="frontend" and .image==$ref) and
       any(.status.containerStatuses[]; .name=="frontend" and .ready and .imageID!=""))'
-  pods | jq -c '.items[] | [.metadata.uid,.spec.containers[0].image,.status.containerStatuses[].imageID]'
+  pods | jq -c '.items[] | select(.metadata.deletionTimestamp==null) |
+    [.metadata.uid, (.spec.containers[] | select(.name=="frontend").image),
+    (.status.containerStatuses[] | select(.name=="frontend").imageID)]'
   # Only the candidate contains the private readiness location.
   if [[ "$1" == "$FRONTEND" ]]; then
     test "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' "$url/api/readyz")" = 404
@@ -64,14 +71,19 @@ comm -13 evidence/before.txt evidence/after.txt | grep .
 test "$(wc -l <evidence/after.txt)" -eq 2
 k wait --for=delete "pod/$victim" --timeout=60s
 stamp
+previous_id=$(image_id)
 k set image deployment/frontend frontend="$FRONTEND"
 rollout "$FRONTEND"
+candidate_id=$(image_id)
+[[ "$candidate_id" != "$previous_id" ]]
 stamp
 k rollout undo deployment/frontend
 rollout "$PREVIOUS"
+[[ "$(image_id)" == "$previous_id" ]]
 stamp
 k set image deployment/frontend frontend="$FRONTEND"
 rollout "$FRONTEND"
+[[ "$(image_id)" == "$candidate_id" ]]
 stamp
 stable=0
 for _ in {1..40}; do
