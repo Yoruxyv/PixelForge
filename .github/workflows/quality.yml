@@ -290,6 +290,13 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Parse Windows acceptance script
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path scripts/windows/minikube.ps1), [ref]$null, [ref]$errors)
+          if ($errors) { throw ($errors | Out-String) }
       - name: Build and exercise Compose
         id: compose
         run: |
