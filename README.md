@@ -331,6 +331,10 @@ The aggregate **Quality gate** passes only when all required checks pass. These 
 
 <a id="security-notes"></a>
 
+### Optional Kubernetes and operations
+
+Native development and Docker Compose work independently of Kubernetes, Prometheus and Grafana. For a deployment rehearsal, use the [operator guide](docs/OPERATIONS.md) or the [Windows Minikube guide](docs/MINIKUBE.md). Both cover storage, application availability, scaling and recovery. See [delivery verification](docs/DELIVERY.md) for the distinction between PR tests and authorized master publication. The hosted cluster is temporary.
+
 ## 🔒 Security Notes
 
 - Fresh Turnstile verification before every AI job initialization and feedback submission

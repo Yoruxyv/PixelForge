@@ -621,6 +621,8 @@ docker compose logs --no-color --tail=200
 docker compose logs -f backend
 ```
 
+The Compose example binds the frontend to `127.0.0.1:8080`. Keep the address when changing the port. A bare port number in an older `PIXELFORGE_FRONTEND_PORT` setting may expose the application to other machines. Review the mapping with `docker compose ps`.
+
 The backend runs `main:app` with Uvicorn on `0.0.0.0:8000`, without reload or
 trusted proxy headers. Its lifespan waits for PostgreSQL, creates the existing
 usage table and index when needed, starts maintenance, and closes the pool on

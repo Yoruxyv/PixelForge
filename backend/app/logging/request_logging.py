@@ -15,6 +15,7 @@ from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
+from app.metrics import duration, errors
 from limiter.rate_limiter import get_real_client_ip
 
 logger = logging.getLogger("app.request")
@@ -43,7 +44,16 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         """
         start_time = time.perf_counter()
 
-        response = await call_next(request)
+        code = 500
+        try:
+            response = await call_next(request)
+            code = response.status_code
+        finally:
+            route = getattr(request.scope.get("route"), "path", None)
+            if route not in {"/", "/readyz"}:
+                duration.observe(time.perf_counter() - start_time)
+                if code >= 500:
+                    errors.inc()
 
         duration_ms = (time.perf_counter() - start_time) * 1000
         client_ip = get_real_client_ip(request)

@@ -41,7 +41,7 @@ async def reserve_and_queue_job(
         process_func:
             JobManager processing coroutine to run in the background.
         *process_args:
-            Feature-specific arguments passed before ``client_ip``.
+            Feature-specific arguments passed before the usage reservation.
 
     Returns:
         dict:
@@ -49,7 +49,7 @@ async def reserve_and_queue_job(
     """
     client_ip = get_real_client_ip(request)
 
-    await JobManager.check_register_and_reserve(
+    reservation = await JobManager.check_register_and_reserve(
         job_id,
         client_ip,
         feature,
@@ -60,7 +60,7 @@ async def reserve_and_queue_job(
         job_id,
         safe_filename,
         *process_args,
-        client_ip,
+        reservation,
     )
 
     display_name = FEATURE_DISPLAY_NAMES[feature]

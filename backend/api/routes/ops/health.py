@@ -1,6 +1,12 @@
 """Operational health endpoint for PixelForge."""
 
-from fastapi import APIRouter
+import asyncio
+
+import asyncpg
+from fastapi import APIRouter, Response
+
+from app.metrics import database
+from database.db_pool import get_db_pool
 
 router = APIRouter(tags=["health"])
 
@@ -18,3 +24,20 @@ async def root() -> dict:
         "message": "PixelForge API is running",
         "docs": "/api/docs",
     }
+
+
+@router.get("/readyz", include_in_schema=False)
+async def readiness() -> Response:
+    """Check the live pool without triggering quota fallback or exposing DB details."""
+    pool = get_db_pool()
+    if pool is None:
+        database.set(0)
+        return Response(status_code=503)
+    try:
+        async with asyncio.timeout(2):
+            await pool.execute("SELECT 1 FROM ip_usage_hourly LIMIT 0")
+    except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
+        database.set(0)
+        return Response(status_code=503)
+    database.set(1)
+    return Response(status_code=204)

@@ -42,7 +42,7 @@ services:
     expose:
       - "8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -55,11 +55,12 @@ services:
       context: ./frontend
       args:
         VITE_API_BASE_URL: /api
+        ASSET_REVISION: ${ASSET_REVISION:-}
         VITE_TURNSTILE_SITE_KEY: ${VITE_TURNSTILE_SITE_KEY:-}
         VITE_DEBUG_API: "false"
     restart: unless-stopped
     ports:
-      - "${PIXELFORGE_FRONTEND_PORT:-8080}:8080"
+      - "${PIXELFORGE_FRONTEND_PORT:-127.0.0.1:8080}:8080"
     depends_on:
       backend:
         condition: service_healthy

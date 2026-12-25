@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pixelforge
+resources:
+  - ../kubernetes
+  - access.yaml
+  - collectors.yaml
+  - grafana.yaml
+patches:
+  - path: exporter.yaml
+  - path: api.yaml
+configMapGenerator:
+  - name: scrape
+    files: [prometheus.yml]
+  - name: provisioning
+    files: [datasource.yaml, dashboards.yaml]
+  - name: dashboards
+    files: [pixel.json]

@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pixelforge
+resources:
+  - namespace.yaml
+  - database.yaml
+  - backend.yaml
+  - frontend.yaml
+configMapGenerator:
+  - name: runtime
+    literals:
+      - ALLOWED_ORIGINS=http://localhost:8080,http://127.0.0.1:8080
+      - ENVIRONMENT=development
+      - LOG_TO_FILE=false
+      - TRUST_PROXY_HEADERS=false
+      - ALLOW_TURNSTILE_TEST_BYPASS=false
+      - AZURE_CONNECTION_STRING=
+      - REPLICATE_API_TOKEN=
+      - CLOUDFLARE_TURNSTILE_SECRET_KEY=
+      - DISCORD_WEBHOOK_URL=
+  - name: bootstrap
+    files:
+      - init.sh

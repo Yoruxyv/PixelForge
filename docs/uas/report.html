@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>PixelForge | Laporan Pengembangan dan Operasi</title>
+<style>
+@page {size:A4;margin:0}
+* {box-sizing:border-box}
+body {margin:0;font:10.7pt/1.41 Arial,sans-serif;color:#172535;background:#edf3f4}
+section {position:relative;width:210mm;min-height:297mm;background:white;padding:17mm 18mm 22mm;break-after:page}
+section:last-child {break-after:auto}
+header,footer {display:flex;justify-content:space-between;color:#11655e;font-size:9pt;letter-spacing:.7px;font-weight:bold}
+header {border-bottom:2px solid #11655e;padding-bottom:9px;margin-bottom:7mm}
+footer {position:absolute;left:18mm;right:18mm;bottom:12mm;border-top:1px solid #b6cdcb;padding-top:8px}
+h1,h2,h3 {line-height:1.14;margin:0 0 4mm}
+h1 {font-size:33pt;letter-spacing:-1.5px} h2 {font-size:23pt} h3 {font-size:14pt;margin-top:5mm}
+p {margin:3mm 0} strong,a {color:#0c605a} small {font-size:9pt}
+.note {padding:4mm 5mm;background:#e5f3ef;border-left:3px solid #11655e;margin:5mm 0}
+table {border-collapse:collapse;width:100%;font-size:10pt} td,th {border-bottom:1px solid #d9e2e3;padding:5px 8px;vertical-align:top;text-align:left}
+th {background:#19334a;color:white} td:first-child {font-weight:bold;width:28%}
+code {font:9.5pt monospace;overflow-wrap:anywhere}
+svg {width:100%;display:block;margin:4mm 0} svg text {text-anchor:middle;font-size:13px;fill:#172535}
+img {display:block;max-height:220mm;max-width:100%;margin:6mm auto}
+@media print {body {print-color-adjust:exact}}
+</style></head><body>
+<section>
+<header><span>UNIVERSITAS MIKROSKIL</span><span>PROYEK UAS · PENGEMBANGAN DAN OPERASI</span></header>
+<h1>PixelForge</h1>
+<h2>Penyimpanan, pemulihan layanan, dan pengiriman aplikasi web</h2>
+<p>Program Studi Teknik Informatika · 25 Desember 2026</p>
+<div class="note"><strong>Draf untuk peninjauan.</strong> Identitas dan peran seluruh anggota kelompok, bukti penerbitan image serta tautan video publik masih harus dilengkapi sebelum pengumpulan.</div>
+<h3>Tujuan pengujian</h3>
+<p>Pengguna dapat menyunting gambar secara lokal di peramban. Pemeriksaan kuota fitur AI memerlukan layanan API dan basis data. Proyek ini menguji apakah catatan kuota bertahan setelah penggantian komponen, apakah layanan web tetap dapat dijangkau, dan apakah sistem menyesuaikan kapasitasnya dengan beban.</p>
+<svg viewBox="0 0 650 178" role="img" aria-label="Alur permintaan dari peramban menuju basis data dan penyimpanan persisten">
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0 0L7 3L0 6Z" fill="#11655e"/></marker></defs>
+<g fill="#e5f3ef" stroke="#11655e"><rect x="2" y="22" width="116" height="58" rx="6"/><rect x="163" y="22" width="133" height="58" rx="6"/><rect x="341" y="22" width="120" height="58" rx="6"/><rect x="506" y="22" width="140" height="58" rx="6"/><rect x="506" y="118" width="140" height="45" rx="6"/></g>
+<g stroke="#11655e" stroke-width="2" marker-end="url(#arrow)"><path d="M118 51H161"/><path d="M296 51H339"/><path d="M461 51H504"/><path d="M576 80V116"/></g>
+<text x="60" y="47">Peramban</text><text x="60" y="65">Editor lokal</text><text x="229" y="47">Nginx + React</text><text x="229" y="65">2–6 Pod</text><text x="401" y="47">FastAPI</text><text x="401" y="65">1 proses</text><text x="576" y="47">PostgreSQL</text><text x="576" y="65">StatefulSet</text><text x="576" y="145">PVC → PV</text>
+<text x="229" y="124">Service meneruskan permintaan API.</text><text x="229" y="145">Data kuota disimpan per jam.</text></svg>
+<p><strong>Gambar 1.</strong> Jalur permintaan pada profil Kubernetes. Hanya antarmuka yang bertambah secara horizontal. Daftar pekerjaan aktif, penguncian, pembatas permintaan, dan tugas pembersihan masih berada dalam satu proses API.</p>
+<h3>Ruang lingkup dan sumber</h3>
+<p>Pengujian menggunakan satu catatan pemakaian terkendali tanpa memanggil penyedia AI. Lingkungan sementara tidak mewakili ketersediaan produksi ataupun kapasitas pemrosesan gambar berbayar.</p>
+<p><a href="https://github.com/Yoruxyv/PixelForge">Repositori PixelForge</a> · <a href="https://github.com/Yoruxyv/PixelForge/pull/227">Perubahan dan peninjauan teknis #227</a></p>
+<footer><span>PIXELFORGE / ARSITEKTUR</span><span>01</span></footer>
+</section>
+<section>
+<header><span>PIXELFORGE</span><span>DATA DAN KESIAPAN LAYANAN</span></header>
+<h2>Apa yang terjadi jika basis data berhenti?</h2>
+<p>Respons API yang normal dapat menyembunyikan gangguan. Versi awal dapat mengembalikan kuota penuh ketika pembacaan gagal. Versi ini mengembalikan HTTP 503 dan menolak reservasi baru. Oleh karena itu, pengujian membedakan pemeriksaan proses, akses tabel, dan isi catatan pemakaian.</p>
+<h3>Pemeriksaan kuota dan pemulihan</h3>
+<table><tr><th>Tahap</th><th>Hasil teramati</th></tr>
+<tr><td>Kondisi awal</td><td>Pemeriksaan kesiapan mengembalikan HTTP 204. Batas fitur upscale adalah tiga pemakaian.</td></tr>
+<tr><td>Penulisan</td><td>UsageRepository mencatat satu pemakaian. Sisa kuota pada API turun menjadi dua.</td></tr>
+<tr><td>Gangguan</td><td>PostgreSQL dihentikan. Proses API tetap merespons HTTP 200, sedangkan kesiapan dan pembacaan kuota mengembalikan HTTP 503.</td></tr>
+<tr><td>Pemulihan</td><td>Setelah PostgreSQL dijalankan kembali, kesiapan kembali ke HTTP 204. Jumlah pemakaian tetap satu dan sisa kuota tetap dua.</td></tr>
+<tr><td>Cadangan</td><td>Hasil pg_restore di basis data terpisah cocok dengan baris sumber, termasuk kunci, waktu dan jumlah pemakaian.</td></tr></table>
+<p class="note">Reservasi dilakukan dalam satu transaksi. Sepuluh permintaan serentak untuk tiga jatah hanya boleh menghasilkan tiga reservasi. Pengembalian jatah memakai waktu pencatatan awal, termasuk saat pekerjaan berakhir pada jam berikutnya.</p>
+<h3>Compose dan volume persisten</h3>
+<p>Compose menjalankan PostgreSQL 17, FastAPI, dan Nginx secara berurutan berdasarkan kondisi kesehatan. Pengujian membandingkan ID kontainer yang berbeda, nama volume yang tetap, dan isi tabel sebelum serta sesudah pembuatan ulang. Cadangan berformat khusus dipulihkan dalam satu transaksi ke basis data baru.</p>
+<h3>Klaim penyimpanan di Kubernetes</h3>
+<p>StatefulSet meminta volume 2 GiB dengan mode ReadWriteOnce. Penyedia penyimpanan membuat PV secara dinamis. Setelah Pod dihapus, pengujian memeriksa UID Pod baru, UID klaim, nama volume, status Bound, dan isi catatan melalui fungsi repositori yang sama.</p>
+<footer><span>PIXELFORGE / PERSISTENSI</span><span>02</span></footer>
+</section>
+<section>
+<header><span>PIXELFORGE</span><span>KEANDALAN DAN OBSERVASI</span></header>
+<h2>Respons terhadap perubahan beban</h2>
+<p>Pengendali HPA mengatur dua hingga enam Pod antarmuka. Target CPU sebesar 60% dari permintaan 50 milicore setara dengan sekitar 30 milicore per kontainer Nginx. Batas 500 milicore memberi ruang untuk lonjakan. Nilai awal ini masih memerlukan penyesuaian untuk perangkat tujuan.</p>
+<svg viewBox="0 0 650 146" role="img" aria-label="Dua jalur metrik untuk pengendalian kapasitas dan pengamatan">
+<g fill="#e5f3ef" stroke="#11655e"><rect x="2" y="4" width="194" height="52" rx="6"/><rect x="238" y="4" width="160" height="52" rx="6"/><rect x="440" y="4" width="207" height="52" rx="6"/><rect x="2" y="88" width="194" height="52" rx="6"/><rect x="238" y="88" width="160" height="52" rx="6"/><rect x="440" y="88" width="207" height="52" rx="6"/></g>
+<g stroke="#11655e" stroke-width="2" marker-end="url(#arrow)"><path d="M196 30H236"/><path d="M398 30H438"/><path d="M196 114H236"/><path d="M398 114H438"/></g>
+<text x="99" y="35">Metrics Server</text><text x="318" y="35">HPA</text><text x="544" y="35">Jumlah Pod antarmuka</text>
+<text x="99" y="110">Kubelet, status objek,</text><text x="99" y="127">dan eksportir Nginx</text><text x="318" y="119">Prometheus</text><text x="544" y="119">Dasbor Grafana</text></svg>
+<p><strong>Gambar 2.</strong> HPA mengambil keputusan melalui Metrics Server. Prometheus merekam metrik untuk analisis dan menyediakan data bagi Grafana.</p>
+<h3>Urutan pengujian</h3>
+<table><tr><th>Peristiwa</th><th>Kriteria penerimaan</th></tr>
+<tr><td>Penghapusan Pod</td><td>UID baru muncul dan dua Pod kembali siap. Sampel HTTP selama transisi diperiksa untuk menemukan kegagalan.</td></tr>
+<tr><td>Pembaruan</td><td>Dua versi aset disiapkan sebelum pergantian HTML. Sesi lama dan baru membuka editor, mengubah kecerahan dan mengekspor JPEG selama pembaruan, pembatalan dan pemasangan ulang.</td></tr>
+<tr><td>Beban HTTP</td><td>Klien membaca manifes selama tiga menit. Secara bersamaan, peramban menjalankan 12 sesi dan klien memeriksa API serta kuota. CPU harus melampaui target dan jumlah Pod siap harus bertambah otomatis.</td></tr>
+<tr><td>Penghentian</td><td>CPU turun dan jumlah Pod kembali ke dua setelah jendela stabilisasi. Perubahan manual tidak diterima sebagai bukti.</td></tr></table>
+<h3>Cara membaca dasbor</h3>
+<p>Bandingkan kesiapan Pod, CPU dalam satuan inti, memori kerja, dan laju permintaan. Amati pula jumlah replika, Nginx, kesalahan API, latensi persentil ke-95, kesiapan basis data dan pengumpulan metrik. Periksa jumlah kegagalan di sisi klien karena permintaan pemeriksaan kesehatan ikut dihitung. CPU per Pod juga mencakup eksportir, sedangkan HPA berfokus pada Nginx.</p>
+<footer><span>PIXELFORGE / PENGUKURAN</span><span>03</span></footer>
+</section>
+<section>
+<header><span>PIXELFORGE</span><span>PENGIRIMAN DAN BATAS VERIFIKASI</span></header>
+<h2>Dari revisi kode ke bukti penerapan</h2>
+<p>GitHub Actions memeriksa kode, pengujian, tipe, hasil build, perilaku peramban dan anggaran Lighthouse. Tahap operasional membangun citra, menguji pemulihan Compose dan memindai kerentanan kritis yang telah memiliki perbaikan.</p>
+<p>Pull request menggunakan citra lokal di kind. Penerbitan GHCR hanya dapat dilakukan melalui cabang master tepercaya. Pekerjaan terpisah memasang citra berdasarkan digest dan memeriksa layanan di klaster baru. Tautan registri baru dapat dicantumkan setelah penerbitan dan penarikan berhasil diverifikasi.</p>
+<h3>Diagnosis kegagalan Service</h3>
+<p>Percobaan menggunakan Service terpisah bernama probe. Pemilih awal mencari label yang tidak dimiliki Pod backend. Diagnosis membandingkan label, alamat pada EndpointSlice, dan hasil permintaan. Perbaikan mengubah pemilih menjadi app=backend. Bukti keberhasilan memerlukan alamat tujuan serta respons HTTP setelah koreksi. Catatan pengujian disimpan dalam fault.log.</p>
+<h3>Status bukti</h3>
+<table id="status"><tr><th>Komponen</th><th>Dasar penilaian</th></tr>
+<tr><td>Pengujian lokal</td><td>107 tes antarmuka dan 22 tes API lulus. Saat menerima SIGTERM, API menyelesaikan permintaan aktif sebelum menutup koneksi.</td></tr>
+<tr><td>Konfigurasi</td><td>Sepuluh sumber daya inti dan 27 sumber daya profil pemantauan lolos validasi skema Kubernetes 1.34. Sepuluh ekspresi PromQL lolos pemeriksaan sintaks.</td></tr>
+<tr><td>Eksekusi di GitHub Actions</td><td id="run">Lihat matriks bukti dan hasil pengujian pada revisi yang diperiksa. Konfigurasi saja tidak membuktikan keberhasilan.</td></tr>
+<tr><td>Penyerahan</td><td>Tautan publik video, identitas anggota dan bukti registri masih diperlukan. Periksa akses sebelum mengunggah ke Teams.</td></tr></table>
+<h3>Kesimpulan</h3>
+<p>Uji gangguan lokal memperlihatkan manfaat pemeriksaan kesiapan yang terpisah. Jaminan ketersediaan masih dibatasi oleh satu API dan satu basis data. Penilaian akhir harus menggunakan bukti pengujian yang lengkap pada revisi yang sama.</p>
+<footer><span>PIXELFORGE / PENINJAUAN</span><span>04</span></footer>
+</section>
+</body></html>

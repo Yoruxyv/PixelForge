@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.metrics import serve_metrics
 from database.db_pool import close_db_pool, init_db_pool
 from services.maintenance.janitor_service import database_janitor_loop
 
@@ -38,11 +39,13 @@ async def lifespan(_app: FastAPI):
 
     janitor_task = asyncio.create_task(database_janitor_loop())
 
-    yield
-
-    janitor_task.cancel()
-
-    with contextlib.suppress(asyncio.CancelledError):
-        await janitor_task
-
-    await close_db_pool()
+    try:
+        async with serve_metrics():
+            yield
+    finally:
+        janitor_task.cancel()
+        try:
+            with contextlib.suppress(asyncio.CancelledError):
+                await janitor_task
+        finally:
+            await close_db_pool()

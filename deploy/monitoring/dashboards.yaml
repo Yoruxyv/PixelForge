@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: PixelForge
+    type: file
+    disableDeletion: true
+    options: {path: /etc/pixel}
