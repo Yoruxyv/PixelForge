@@ -10,6 +10,8 @@ Quota reads and reservations fail closed while storage is unavailable.
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import NamedTuple
 
 import asyncpg
 from fastapi import HTTPException
@@ -43,6 +45,13 @@ async def _quota_connection():
             status_code=503,
             detail=build_error_payload(codes.INTERNAL_ERROR, "Usage temporarily unavailable."),
         ) from exc
+
+
+class Reservation(NamedTuple):
+    """The exact ledger row charged to a queued job."""
+
+    key: str
+    bucket: datetime
 
 
 class UsageService:
@@ -95,50 +104,26 @@ class UsageService:
             )
 
     @classmethod
-    async def reserve_daily_limit(cls, ip_address: str, limit_24h: int, feature: str) -> bool:
+    async def reserve_daily_limit(
+        cls, ip_address: str, limit_24h: int, feature: str
+    ) -> Reservation | None:
         """Serialize concurrent admissions even when the first bucket does not exist."""
         key = cls._get_feature_key(ip_address, feature)
         async with _quota_connection() as conn, conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", key)
             if await UsageRepository.get_usage_sum(conn, key) >= limit_24h:
-                return False
-            await UsageRepository.increment_usage(conn, key)
-            return True
+                return None
+            return Reservation(key, await UsageRepository.increment_usage(conn, key))
 
-    @classmethod
-    async def decrement_daily_limit(
-        cls,
-        ip_address: str,
-        feature: str,
-    ) -> None:
-        """Refund one feature usage after a failed job.
-
-        Args:
-            ip_address:
-                Client identifier.
-            feature:
-                Feature whose counter should be decremented.
-        """
-        pool = get_db_pool()
-
-        if pool is None:
-            logger.error("Quota refund failed: pool unavailable.")
-            return
-
-        feature_ip = cls._get_feature_key(
-            ip_address,
-            feature,
-        )
-
+    @staticmethod
+    async def refund(reservation: Reservation) -> None:
+        """Log an unresolved charge instead of retrying an ambiguous write."""
         try:
-            async with pool.acquire() as conn:
-                await UsageRepository.decrement_usage(
-                    conn,
-                    feature_ip,
-                )
-
-        except Exception:
-            logger.exception("Database error during usage refund.")
+            async with _quota_connection() as conn:
+                if not await UsageRepository.decrement_usage(conn, *reservation):
+                    logger.error("No matching usage charge to refund.")
+        except HTTPException:
+            logger.error("Quota refund failed: reconcile the failed job before retrying.")
 
     @classmethod
     async def get_usage_status(

@@ -26,11 +26,10 @@ async def database_janitor_loop() -> None:
 
     while True:
         try:
-            logger.info("Janitor Heartbeat: Sweeping expired files and records...")
-
-            await StorageService.cleanup_expired_results(
-                expiration_minutes=settings.SAS_EXPIRATION_MINUTES,
-            )
+            if settings.AZURE_CONNECTION_STRING:
+                await StorageService.cleanup_expired_results(
+                    expiration_minutes=settings.SAS_EXPIRATION_MINUTES,
+                )
 
             if db_cleanup_counter % loop_ratio == 0:
                 await UsageService.run_database_cleanup()

@@ -1,9 +1,11 @@
 """Repository for usage tracking SQL operations.
 
 This module contains only raw database queries for the ``ip_usage_hourly`` table.
-Business decisions such as failing open, calculating remaining quota, and
+Business decisions such as reserving quota, calculating remaining quota, and
 handling refunds belong in ``UsageService``.
 """
+
+from datetime import datetime
 
 import asyncpg
 
@@ -33,8 +35,8 @@ class UsageRepository:
         return await conn.fetchval(sql, ip_key)
 
     @staticmethod
-    async def increment_usage(conn: asyncpg.Connection, ip_key: str) -> None:
-        """Increment current-hour usage for a key.
+    async def increment_usage(conn: asyncpg.Connection, ip_key: str) -> datetime:
+        """Increment current-hour usage and return the exact bucket for refunds.
 
         Args:
             conn:
@@ -46,26 +48,28 @@ class UsageRepository:
         INSERT INTO ip_usage_hourly (ip_address, bucket_start, usage_count)
         VALUES ($1, date_trunc('hour', NOW()), 1)
         ON CONFLICT (ip_address, bucket_start)
-        DO UPDATE SET usage_count = ip_usage_hourly.usage_count + 1;
+        DO UPDATE SET usage_count = ip_usage_hourly.usage_count + 1 RETURNING bucket_start;
         """
-        await conn.execute(sql, ip_key)
+        return await conn.fetchval(sql, ip_key)
 
     @staticmethod
-    async def decrement_usage(conn: asyncpg.Connection, ip_key: str) -> None:
-        """Decrement current-hour usage for a key without going below zero.
+    async def decrement_usage(conn: asyncpg.Connection, ip_key: str, bucket: datetime) -> bool:
+        """Refund the original charge even across an hour boundary.
 
         Args:
             conn:
                 Active asyncpg connection.
             ip_key:
                 Usage key generated from client IP and feature name.
+            bucket:
+                Timestamp returned at admission.
         """
         sql = """
-        UPDATE ip_usage_hourly 
-        SET usage_count = GREATEST(usage_count - 1, 0)
-        WHERE ip_address = $1 AND bucket_start = date_trunc('hour', NOW());
+        UPDATE ip_usage_hourly
+        SET usage_count = usage_count - 1
+        WHERE ip_address = $1 AND bucket_start = $2 AND usage_count > 0;
         """
-        await conn.execute(sql, ip_key)
+        return await conn.execute(sql, ip_key, bucket) == "UPDATE 1"
 
     @staticmethod
     async def get_usage_and_oldest_bucket(conn: asyncpg.Connection, ip_key: str) -> dict:

@@ -11,7 +11,7 @@ import logging
 from fastapi import HTTPException, status
 
 from core.config import settings
-from limiter.usage_service import UsageService
+from limiter.usage_service import Reservation, UsageService
 from services.ai.features.bg_remover import bg_remover
 from services.ai.features.color_restorer import color_restorer
 from services.ai.features.object_remover import object_remover
@@ -33,7 +33,7 @@ class JobManager:
         job_id: str,
         client_ip: str,
         feature: str,
-    ) -> None:
+    ) -> Reservation:
         """Reserve a queue slot and usage quota for a job.
 
         Flow:
@@ -56,16 +56,16 @@ class JobManager:
         """
         await QueueService.reserve_slot(job_id)
 
-        is_allowed = False
+        reservation = None
         try:
-            is_allowed = await UsageService.reserve_daily_limit(
+            reservation = await UsageService.reserve_daily_limit(
                 client_ip, settings.FEATURE_LIMITS[feature], feature
             )
         finally:
-            if not is_allowed:
+            if reservation is None:
                 await QueueService.release_slot(job_id)
 
-        if not is_allowed:
+        if reservation is None:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=build_error_payload(
@@ -74,12 +74,14 @@ class JobManager:
                 ),
             )
 
+        return reservation
+
     @classmethod
     async def _handle_job_failure(
         cls,
         job_id: str,
         safe_filename: str,
-        client_ip: str,
+        reservation: Reservation,
         feature: str,
         code: str = codes.PROCESSING_FAILED,
         message: str | None = None,
@@ -91,8 +93,8 @@ class JobManager:
                 Failed job identifier.
             safe_filename:
                 Uploaded filename associated with the job.
-            client_ip:
-                Client identifier used for usage tracking.
+            reservation:
+                Original usage charge for this job.
             feature:
                 Failed feature name.
             code:
@@ -109,17 +111,12 @@ class JobManager:
             code,
         )
 
-        await StorageService.mark_job_failed(job_id, code=code, message=safe_message)
-
-        await StorageService.delete_azure_blob(
-            settings.UPLOAD_CONTAINER,
-            safe_filename,
-        )
-
-        await UsageService.decrement_daily_limit(
-            client_ip,
-            feature=feature,
-        )
+        try:
+            await StorageService.mark_job_failed(job_id, code=code, message=safe_message)
+            await StorageService.delete_azure_blob(settings.UPLOAD_CONTAINER, safe_filename)
+        except Exception:
+            logger.exception("Storage cleanup failed for job %s", job_id)
+        await UsageService.refund(reservation)
 
     @classmethod
     def _normalize_task_result(cls, result) -> tuple[bool, str, str]:
@@ -160,7 +157,7 @@ class JobManager:
         cls,
         job_id: str,
         safe_filename: str,
-        client_ip: str,
+        reservation: Reservation,
         feature: str,
         task_runner,
     ) -> None:
@@ -171,8 +168,8 @@ class JobManager:
                 Current job identifier.
             safe_filename:
                 Uploaded file stored name.
-            client_ip:
-                Client identifier used for usage tracking.
+            reservation:
+                Original usage charge for this job.
             feature:
                 Feature name being executed.
             task_runner:
@@ -194,7 +191,7 @@ class JobManager:
                 await cls._handle_job_failure(
                     job_id,
                     safe_filename,
-                    client_ip,
+                    reservation,
                     feature,
                     code=codes.UPLOAD_TOO_LARGE,
                     message=f"The uploaded image exceeds the {settings.MAX_FILE_SIZE_MB}MB limit.",
@@ -214,7 +211,7 @@ class JobManager:
                 await cls._handle_job_failure(
                     job_id,
                     safe_filename,
-                    client_ip,
+                    reservation,
                     feature,
                     code=failure_code,
                     message=failure_message,
@@ -231,7 +228,7 @@ class JobManager:
             await cls._handle_job_failure(
                 job_id,
                 safe_filename,
-                client_ip,
+                reservation,
                 feature,
                 code=codes.PROCESSING_FAILED,
                 message=get_default_message(codes.PROCESSING_FAILED),
@@ -247,7 +244,7 @@ class JobManager:
         safe_filename: str,
         model_type: str,
         scale: int,
-        client_ip: str,
+        reservation: Reservation,
     ) -> None:
         """Execute an image upscaling job."""
 
@@ -262,7 +259,7 @@ class JobManager:
         await cls._process_feature(
             job_id,
             safe_filename,
-            client_ip,
+            reservation,
             "upscale",
             _run,
         )
@@ -272,7 +269,7 @@ class JobManager:
         cls,
         job_id: str,
         safe_filename: str,
-        client_ip: str,
+        reservation: Reservation,
     ) -> None:
         """Execute a background-removal job."""
 
@@ -285,7 +282,7 @@ class JobManager:
         await cls._process_feature(
             job_id,
             safe_filename,
-            client_ip,
+            reservation,
             "rembg",
             _run,
         )
@@ -295,7 +292,7 @@ class JobManager:
         cls,
         job_id: str,
         safe_filename: str,
-        client_ip: str,
+        reservation: Reservation,
     ) -> None:
         """Execute a color-restoration job."""
 
@@ -308,7 +305,7 @@ class JobManager:
         await cls._process_feature(
             job_id,
             safe_filename,
-            client_ip,
+            reservation,
             "colorrestore",
             _run,
         )
@@ -319,7 +316,7 @@ class JobManager:
         job_id: str,
         safe_filename: str,
         mask_filename: str,
-        client_ip: str,
+        reservation: Reservation,
     ) -> None:
         """Execute an object-removal job and clean up its mask upload."""
 
@@ -333,7 +330,7 @@ class JobManager:
         await cls._process_feature(
             job_id,
             safe_filename,
-            client_ip,
+            reservation,
             "objectremove",
             _run,
         )
