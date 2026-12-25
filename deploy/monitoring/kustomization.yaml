@@ -8,6 +8,7 @@ resources:
   - grafana.yaml
 patches:
   - path: exporter.yaml
+  - path: api.yaml
 configMapGenerator:
   - name: scrape
     files: [prometheus.yml]

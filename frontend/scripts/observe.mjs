@@ -24,13 +24,13 @@ try {
   });
   assert.ok(login.ok(), 'Grafana login');
   const { dashboard } = await json(grafana + '/api/dashboards/uid/pixelforge');
-  assert.equal(dashboard.panels.length, 6);
+  assert.equal(dashboard.panels.length, 10);
   const targets = (await json(prometheus + '/api/v1/targets')).data.activeTargets;
   const health = targets.map(({ labels, health, lastError }) => ({
     job: labels.job, instance: labels.instance, health, lastError,
   }));
   writeFileSync(`evidence/targets-${phase}.json`, JSON.stringify(health, null, 2));
-  for (const job of ['nginx', 'resources', 'state']) {
+  for (const job of ['nginx', 'resources', 'state', 'api']) {
     const active = health.filter(t => t.job === job);
     assert.ok(active.length >= (job === 'nginx' ? 2 : 1) && active.every(t => t.health === 'up'), job);
   }
@@ -42,7 +42,7 @@ try {
     });
     const values = response.data.result.map(row => Number(row.value[1]));
     assert.ok(values.length && values.every(Number.isFinite), panel.title);
-    if (panel.id === 6) assert.ok(values.every(value => value === 1));
+    if ([6, 9, 10].includes(panel.id)) assert.ok(values.every(value => value === 1));
     results[panel.id] = { query, result: response.data.result };
   }
   writeFileSync(`evidence/queries-${phase}.json`, JSON.stringify(results, null, 2));

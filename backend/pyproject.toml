@@ -20,6 +20,7 @@ dependencies = [
   "asyncpg>=0.29.0",
   "azure-storage-blob>=12.19.0",
   "slowapi>=0.1.9",
+  "prometheus-client==0.23.1",
 ]
 
 [dependency-groups]

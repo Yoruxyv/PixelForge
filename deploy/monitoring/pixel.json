@@ -54,13 +54,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"pixelforge\"}[1m]))",
+          "expr": "sum by (pod) (max by (pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"pixelforge\",container!=\"\",container!=\"POD\"}[1m]))) and on(pod) kube_pod_info{namespace=\"pixelforge\"}",
           "legendFormat": "{{pod}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "cores",
+          "unit": "short",
           "min": 0
         },
         "overrides": []
@@ -83,7 +83,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"pixelforge\"})",
+          "expr": "sum by (pod) (max by (pod, container) (container_memory_working_set_bytes{namespace=\"pixelforge\",container!=\"\",container!=\"POD\"})) and on(pod) kube_pod_info{namespace=\"pixelforge\"}",
           "legendFormat": "{{pod}}"
         }
       ],
@@ -98,7 +98,7 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Nginx HTTP rate \u00b7 includes probes",
+      "title": "Nginx \u00b7 all HTTP requests including probes and exporter",
       "gridPos": {
         "x": 12,
         "y": 9,
@@ -112,7 +112,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(nginx_http_requests_total[1m]))",
+          "expr": "sum(rate(nginx_http_requests_total{job=\"nginx\"}[1m]) and on(pod) kube_pod_info{namespace=\"pixelforge\"})",
           "legendFormat": "requests"
         }
       ],
@@ -156,7 +156,7 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Nginx status \u00b7 1 = reachable",
+      "title": "Nginx and exporter reachable \u00b7 1 = yes",
       "gridPos": {
         "x": 12,
         "y": 18,
@@ -170,8 +170,124 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "nginx_up",
+          "expr": "(nginx_up{job=\"nginx\"} or (0 * up{job=\"nginx\"})) and on(pod) kube_pod_info{namespace=\"pixelforge\"}",
           "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "API \u00b7 5xx per second excluding probes",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pixel"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(pixelforge_api_errors_total{job=\"api\"}[1m]))",
+          "legendFormat": "5xx"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "API \u00b7 p95 to headers excluding probes (1 min)",
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pixel"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(pixelforge_api_seconds_bucket{job=\"api\"}[1m])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Database \u00b7 last API probe succeeded",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pixel"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pixelforge_database_ready{job=\"api\"} and on(instance) (up{job=\"api\"} == 1)",
+          "legendFormat": "ready"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Monitoring \u00b7 scrape health by job (0 = failing)",
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pixel"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min by (job) (up)",
+          "legendFormat": "{{job}}"
         }
       ],
       "fieldConfig": {

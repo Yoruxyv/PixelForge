@@ -7,8 +7,8 @@ scrape_configs:
       - role: pod
         namespaces: {names: [pixelforge]}
     relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_app, __meta_kubernetes_pod_container_port_name, __meta_kubernetes_pod_ready]
-        regex: frontend;metrics;true
+      - source_labels: [__meta_kubernetes_pod_label_app, __meta_kubernetes_pod_container_port_name]
+        regex: frontend;metrics
         action: keep
       - source_labels: [__meta_kubernetes_pod_name]
         target_label: pod
@@ -33,3 +33,13 @@ scrape_configs:
       - source_labels: [namespace]
         regex: pixelforge
         action: keep
+  - job_name: api
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: {names: [pixelforge]}
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app, __meta_kubernetes_pod_container_port_name]
+        regex: backend;metrics
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: instance
