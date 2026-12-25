@@ -24,7 +24,7 @@
 
 **Layar** • Perlihatkan Deployment, Service, ConfigMap, referensi Secret dan probe. Cocokkan PVC, PV, UID Pod basis data dan rekaman peramban.
 
-“Kubernetes menjalankan beberapa salinan antarmuka. FastAPI tetap menggunakan satu proses karena daftar pekerjaan aktif, pembatas permintaan, dan tugas pembersihan berada di memori proses. Menambah salinan API dapat menggandakan batas pekerjaan. Untuk PostgreSQL, StatefulSet memakai klaim yang sama saat Pod dibuat ulang. Perhatikan identitas Pod dan volume pada kedua waktu pengamatan. Setelah penggantian, kami membaca kembali catatan yang sama.”
+“Kubernetes menjalankan beberapa salinan antarmuka. FastAPI tetap menggunakan satu proses karena daftar pekerjaan aktif, pembatas permintaan, dan tugas pembersihan berada di memori proses. Menambah salinan API dapat menggandakan batas pekerjaan. Untuk PostgreSQL, StatefulSet memakai klaim yang sama saat Pod dibuat ulang. Perhatikan identitas Pod dan volume pada kedua waktu pengamatan. Saat penggantian, amati replacement.json. Proses dapat tetap hidup walaupun Service kehilangan tujuan yang siap. Sebutkan jumlah respons 502 dan 503 serta waktu pemulihan yang tercatat. Setelah pulih, sisa kuota harus tetap dua.”
 
 ## 04.40–05.45 | Pemulihan otomatis
 
@@ -36,7 +36,7 @@
 
 **Layar** • Bandingkan hpa.log, scaling.txt, load.log dan panel CPU. Tunjukkan kondisi awal, pelampauan ambang, penambahan Pod, penghentian lalu lintas, dan penurunan jumlah Pod. Baca nilai aktual beserta waktunya.
 
-“Pengendali menggunakan permintaan CPU sebesar 50 milicore untuk kontainer Nginx. Target 60 persen berarti sekitar 30 milicore per salinan. Kami memulai pengamatan saat dua Pod siap. Klien kemudian meminta berkas manifes aplikasi selama tiga menit. Bandingkan tingkat pemakaian CPU dengan target, lalu ikuti perubahan jumlah Pod yang diminta dan jumlah yang sudah siap.”
+“Pengendali menggunakan permintaan CPU sebesar 50 milicore untuk kontainer Nginx. Target 60 persen berarti sekitar 30 milicore per salinan. Kami memulai pengamatan saat dua Pod siap. Klien kemudian meminta berkas manifes aplikasi selama tiga menit. Angka ini mengukur penyajian berkas statis. Bandingkan dengan 12 sesi editor di traffic.json serta latensi API dan pembacaan basis data di api-load.json. Bandingkan tingkat pemakaian CPU dengan target, lalu ikuti perubahan jumlah Pod yang diminta dan jumlah yang sudah siap.”
 
 “Setelah beban dihentikan, jumlah Pod dapat tetap tinggi untuk beberapa saat. Jendela stabilisasi selama 90 detik mengurangi perubahan akibat fluktuasi sesaat. Periksa kapan pemakaian turun dan kapan jumlah Pod kembali ke dua. Kami tidak mengubah jumlah replika secara manual. Jika pengendali tidak mengambil tindakan, hasil tersebut harus dilaporkan.”
 
@@ -44,7 +44,7 @@
 
 **Layar** • Sorot dua referensi image, identitas image yang berjalan, status peluncuran, perintah undo, lalu hasil permintaan selama transisi.
 
-“Kami memulai dengan revisi sebelumnya dan memasang kandidat baru. Selama pembaruan, Kubernetes dapat menambah satu Pod lebih dahulu. Pod sebelumnya baru dilepas setelah penggantinya siap. Kami kemudian mengembalikan versi sebelumnya dan mencocokkan identitas image, sebelum memasang kembali kandidat. Pengembalian ini hanya menyentuh antarmuka. Perubahan skema basis data memerlukan prosedur tersendiri.”
+“Kami memulai dengan revisi sebelumnya dan memasang kandidat baru. Lihat forward.json dan undo.json. Nama berkas JavaScript dan CSS bergantung pada versi. Kami menyiapkan kedua versi aset di setiap Pod sebelum mengubah halaman utama. Sesi yang dibuka sebelumnya tetap harus bisa memuat editor, mengubah kecerahan, dan mengunduh gambar. Pod sebelumnya baru dilepas setelah penggantinya siap. Kami kemudian mengembalikan versi sebelumnya dan mencocokkan identitas image, sebelum memasang kembali kandidat. Pengembalian ini hanya menyentuh antarmuka. Perubahan skema basis data memerlukan prosedur tersendiri.”
 
 ## 08.40–09.50 | Diagnosis gangguan
 
@@ -56,7 +56,7 @@
 
 **Layar** • Buka pemeriksaan Quality, hasil pemindaian, ringkasan penerbitan jika tersedia, serta references.txt. Tunjukkan SHA dan tautan eksekusi.
 
-“Lint, pengujian, pemeriksaan tipe, serta anggaran Lighthouse menjaga perilaku aplikasi. Citra yang dibangun untuk pull request dimuat langsung ke klaster sementara. Jalur penerbitan hanya tersedia dari cabang utama tepercaya. Untuk membuktikan pengiriman melalui registri, kita harus mencocokkan digest dari GHCR dengan referensi pada penerapan yang berhasil. Tanpa kedua bukti tersebut, tahap penerbitan masih terbuka.”
+“Lint, pengujian, pemeriksaan tipe, serta anggaran Lighthouse menjaga perilaku aplikasi. Setelah pemindaian, kami menyimpan dan memuat ulang kedua citra serta membandingkan identitasnya. Citra pada pull request dimuat secara lokal ke klaster sementara. Jalur penerbitan hanya tersedia dari cabang utama tepercaya. Untuk membuktikan pengiriman melalui registri, kita harus mencocokkan digest dari GHCR dengan referensi pada penerapan yang berhasil. Tanpa kedua bukti tersebut, tahap penerbitan masih terbuka.”
 
 ## 11.00–12.50 | Prometheus dan Grafana
 
@@ -64,7 +64,7 @@
 
 “Prometheus mengumpulkan status Pod, pemakaian sumber daya, dan jumlah permintaan HTTP dari sumber yang berbeda. Grafana mengakses data itu melalui sumber data yang telah dikonfigurasi. Kita mulai dari status kesiapan, kemudian memeriksa CPU dan memori. Panel CPU menjumlahkan penggunaan seluruh kontainer dalam satu Pod. HPA hanya mempertimbangkan kontainer Nginx.”
 
-“Sekarang bandingkan laju permintaan dengan jumlah replika. Permintaan pemeriksaan kesehatan juga ikut dihitung sehingga nilai awal dapat lebih besar dari nol. Untuk mengetahui keberhasilan permintaan, kita harus membaca catatan klien. Kenaikan laju permintaan saja tidak membuktikan bahwa setiap permintaan berhasil.”
+“Sekarang bandingkan laju permintaan dengan jumlah replika. Permintaan pemeriksaan kesehatan juga ikut dihitung sehingga nilai awal dapat lebih besar dari nol. Untuk mengetahui keberhasilan permintaan, kita harus membaca catatan klien. Bandingkan persentil ke-95 waktu respons API dengan latensi dari klien. Panel kesalahan API tidak menghitung respons 502 yang dibuat oleh Nginx. Perhatikan juga status pengumpulan metrik. Hilangnya data saat gangguan tidak berarti layanan sehat.”
 
 ## 12.50–13.30 | Kesimpulan
 

@@ -1,44 +1,50 @@
-# UAS acceptance and evidence ledger
+# Proyek UAS • requirements and acceptance evidence
 
-Baseline on master `aae9a190` • RPS Pengembangan dan Operasi, Proyek UAS, five equally weighted criteria. Evidence paths refer to the matching Actions run artifact. A test definition alone cannot establish a pass.
+The Pengembangan dan Operasi RPS (FM-FKT-20-01, revision 0) assigns the UAS project to weeks 9–15, due week 16 via Teams. The course table assigns 30% to the UAS. Pages 18–21 specify the project scope for SUBCPMK-10-2-6, 7 and 8. Each rubric group below carries 20% of the project assessment. The separate quizzes and UTS, including its shorter video, have their own deliverables. The UAS permits a different web application. OpenShift, Podman, ELK and tracing are course topics or alternatives. The UAS implementation steps require Compose, Kubernetes, Prometheus and Grafana. Minikube is optional.
 
-| Requirement | Baseline and gap | Change | Verification and evidence | Status |
-|---|---|---|---|---|
-| 1. Web, Compose, environment, durable read/write | React/Nginx, API and PostgreSQL 17 with named volume. Root health and quota fallback can mask DB loss | Probe an actual DB connection and exercise UsageRepository | Browser, API, replacement container ID, same volume and row in compose.log | IMPLEMENTED AND VERIFIED |
-| 1. Recovery | No restore test | Custom dump and isolated restore | Compare all usage rows in compose.log | IMPLEMENTED AND VERIFIED |
-| 2. Workloads, network, config, secrets, probes, resources | Compose only | Kustomize, frontend replicas, single API, StatefulSet | Server validation, Ready counts, browser and API in cluster.log and app-baseline.png | IMPLEMENTED AND VERIFIED |
-| 2. PV/PVC and database replacement | No cluster storage | Dynamic claim | Compare Pod UID, PV binding and usage after deletion in cluster.log | IMPLEMENTED AND VERIFIED |
-| 2. Troubleshooting | No cluster exercise | Controlled fault, diagnosis and repair | Check endpoint recovery in fault.log | IMPLEMENTED AND VERIFIED |
-| 3. Healing and availability | No controller test | Delete one frontend | Replacement UID, readiness, events and HTTP samples | IMPLEMENTED AND VERIFIED |
-| 3. CPU HPA 2–6 | API jobs and locks local to process | Scale Nginx with real HTTP reads | Check target crossing, up and down, HPA events and request counts | IMPLEMENTED AND VERIFIED |
-| 3. Update and rollback | No revision test | Rolling frontend replacement | Verify both images and HTTP during transitions | IMPLEMENTED AND VERIFIED |
-| 4. Test, build, tag, scan | Quality gate covers lint, tests, build, E2E, typing and Lighthouse | Reuse gate and build both images | Quality summary, image IDs and scans | IMPLEMENTED AND VERIFIED |
-| 4. Push, deploy, verify | No authorized publication path | Trusted master to GHCR and ephemeral kind | Published digests, successful pipeline URL and smoke test | BLOCKED |
-| 4. Monitoring | No cluster telemetry | Prometheus, Grafana and provisioned panels | Targets, PromQL, dashboard and load comparison | IMPLEMENTED AND VERIFIED |
-| 5. Sources and operational guide | Native and Compose documented | Add deployment, security, clean-up and troubleshooting | README, repository and runbook | IMPLEMENTED AND VERIFIED |
-| 5. PDF, diagrams and evidence | No UAS package | Report source, render and evidence archive | Review PDF with matching revision and links | IMPLEMENTED AND VERIFIED |
-| 5. Narrated video and team | Requires 3–4 students | Storyboard and speaking notes | Each member explains work, public 12–15 minute link and Teams submission | BLOCKED |
+## How to verify
 
-Status vocabulary: IMPLEMENTED AND VERIFIED, IMPLEMENTED BUT UNVERIFIED, BLOCKED, NOT APPLICABLE.
+Start with [the checks for PR 227](https://github.com/Yoruxyv/PixelForge/pull/227/checks). Use the **latest successful Quality** run at the exact head for acceptance. The following historical records support the individual checks in this ledger.
 
-## Assemble the submission
+- [Run 51711736111](https://github.com/Yoruxyv/PixelForge/actions/runs/51711736111), validation artifact 17819458461, merge `14d3d943654c`, passed the original rehearsal including dashboard captures and PDF.
+- [Run 51759658404](https://github.com/Yoruxyv/PixelForge/actions/runs/51759658404), validation artifact 17838038813, merge `a2442e635fe1`, passed the application gates, Compose, scan, archive check, browser transitions and HPA. The final dashboard assertion failed. The baseline and load queries are usable, but both dashboard captures were blank below the toolbar. Exclude those images. The follow-up scopes exporter health to current Pods, saves queries before checking them and verifies captured pixels across all ten panels. Use the new run for the updated dashboard and generated PDF.
 
-Use the [operator guide](../OPERATIONS.md) and the [Indonesian storyboard](walkthrough.md). The [report source](report.html) prints on A4. From a clean checkout with the frontend lockfile installed and Playwright Chromium available, run `node frontend/scripts/report.mjs` at the repository root. It writes evidence/PixelForge-UAS.pdf and attaches matching dashboard screenshots when present. Only use one run's evidence at a time.
+Paths below are relative to the repository or the validation artifact for that run. A VERIFIED result is scoped to the cited execution. A later revision must pass its own checks. Use revision.txt to identify the tested synthetic merge, run.txt for the workflow URL, and the PR for the branch head. Preserve the original archive privately before the 30-day expiry. Do not mix samples from different runs.
 
-Export the reviewed commit with `git archive --format=zip --output=../PixelForge-source.zip HEAD`. It includes both Dockerfiles and ignore files, Compose, Kubernetes, workflows, telemetry configuration, test scripts, README, report and script. Include the validation and delivery artifacts separately. Confirm the archive excludes local credentials, raw backups and cluster configuration. Complete the names and roles of 3–4 members, verified image references, successful run links, public narrated video link and lecturer access check before submitting through the UAS channel in Teams.
+| Group and requirement | Implementation | Execution evidence or outstanding proof | Status |
+|---|---|---|---|
+| 1 • Browser-based application with stored reads and writes | frontend/src/app/routing/smartEdit.routes.js, backend/repository/usage_repo.py | app-baseline.png, traffic.json, cluster.log write/read and seeded API response in probes.jsonl | VERIFIED |
+| 1 • Multi-container web, API and database, environment and volume | compose.yaml, both Dockerfiles, scripts/operations/compose.sh | compose.log service startup, changed database container ID, same volume and matching row | VERIFIED |
+| 1 • Confidential backup and restore | scripts/operations/compose.sh, docs/OPERATIONS.md | compose.log comparison after isolated restore. The dump stays in private temporary storage | VERIFIED |
+| 2 • Kubernetes Deployment, StatefulSet, Service, ConfigMap, Secret and health probes | deploy/kubernetes, scripts/operations/bootstrap.sh | cluster.log server validation and rollouts, status.txt, probes.jsonl | VERIFIED |
+| 2 • Browser access, at least two web Pods | deploy/kubernetes/frontend.yaml, frontend/scripts/observe.mjs | app-baseline.png, before.txt, hpa.log and browser video | VERIFIED |
+| 2 • Dynamic PV and PVC persist data across PostgreSQL Pod deletion | deploy/kubernetes/database.yaml, scripts/operations/usage.py | volumes.txt, status.txt, cluster.log changed Pod UID, unchanged binding and count, recovered.txt | VERIFIED |
+| 2 • Diagnose symptoms, identify cause, repair and retest | scripts/operations/cluster.sh diagnose, docs/OPERATIONS.md | fault.log failed HTTP and empty endpoints, selector repair, populated endpoints and successful read | VERIFIED |
+| 3 • Controller replaces deleted application Pod | scripts/operations/reliability.sh | before.txt vs after.txt, events.txt, readiness and HTTP samples | VERIFIED |
+| 3 • HPA minimum two, maximum six, CPU request, limit, target and automatic rise and fall | deploy/kubernetes/frontend.yaml, scripts/operations/load.go | hpa.log, scaling.txt, load.log and dashboard captures. No manual replica changes | VERIFIED |
+| 3 • Distinct images, rolling update, undo and restore | scripts/operations/stage-assets.mjs, frontend/scripts/transition.mjs | references.txt, cluster.log runtime IDs, forward.json, undo.json and restore.json with editor exports | VERIFIED |
+| 3 • Web access through disruptions | scripts/operations/probe.mjs | http.log, availability.json, replacement.json. Frontend success is separate from temporary API failures | VERIFIED |
+| 4 • Code change, tests, build, image tags, scan and archive integrity | .github/workflows/quality.yml, scripts/operations/scan.sh | Quality job results, images.txt, archive.txt, frontend.txt, backend.txt | VERIFIED |
+| 4 • Push to registry and give accessible image links | publish job, docs/DELIVERY.md | Needs authorized master, package access, both version pages and matching pulled digests | BLOCKED |
+| 4 • Deploy published images and verify complete CD pipeline | deploy job, scripts/operations/cluster.sh | Needs successful publication, fresh-node digest pull and delivery artifact. Local images used for PR | IMPLEMENTED BUT UNVERIFIED |
+| 4 • Protect credentials | bootstrap.sh, cluster.sh, scoped workflow permissions | No registry token on PR. Trusted login, pull-secret lifecycle and log review remain pending | IMPLEMENTED BUT UNVERIFIED |
+| 4 • Prometheus scrapes, PromQL, Grafana datasource and at least four useful panels | deploy/monitoring, frontend/scripts/observe.mjs | targets-*.json and queries-*.json via Grafana, dashboard-*.png for Pod readiness, CPU, memory, request rate, error rate, latency and health | VERIFIED |
+| 4 • Interpret results | docs/OPERATIONS.md and report.html | Compare queries-baseline.json, queries-load.json and queries-recovery.json with hpa.log and client counts below | VERIFIED |
+| 5 • Source, container definitions, configuration, README and repository link | [PixelForge](https://github.com/Yoruxyv/PixelForge), README.md, docs/OPERATIONS.md, workflow and deploy directories | Links workflow and execution of the referenced images and manifests | VERIFIED |
+| 5 • PDF and test evidence including dashboard, healing and HPA | docs/uas/report.html, frontend/scripts/report.mjs | PixelForge-UAS.pdf, raw logs, screenshots and short browser recordings in validation artifact | VERIFIED |
+| 5 • Optional local Windows reproduction | scripts/windows/minikube.ps1, docs/MINIKUBE.md | Requires the owner's Windows 11 execution in pixelforge-uas. Parsing alone cannot confirm execution | IMPLEMENTED BUT UNVERIFIED |
+| 5 • Team of 3–4, identity, roles and individual understanding | docs/uas/walkthrough.md | Confirm real members, record actual contributions and demonstrate personal understanding | REQUIRES HUMAN ACTION |
+| 5 • Clear narrated public 12–15 minute video, readable application and terminal | walkthrough.md covers all eleven required segments | Record, narrate, upload, test lecturer access and add public URL to report | REQUIRES HUMAN ACTION |
+| 5 • Submit through UAS channel and meet assessment threshold | Teams, week 16 | Add confirmed registry links and successful CD proof, submit the final materials. The lecturer determines the minimum overall mark of 50 and any remediation | REQUIRES HUMAN ACTION |
 
-## Measured acceptance
+## Observations
 
-[Hosted run 51709602604](https://github.com/Yoruxyv/PixelForge/actions/runs/51709602604) on PR revision `6345fb67` passed Quality and the kind rehearsal. The tested merge was `a9bcf23fb6bb119c13bc0bf59abafe4ccf128975`. Download its validation artifact and check revision.txt before comparing these measurements. The next revision waits for the homepage hero before capturing screenshots and explicitly compares frontend runtime image IDs across rollback.
+During the first hardening run 1,352 homepage and 675 direct API liveness samples succeeded. The Service returned 15 HTTP 502s on API health and three on usage during database replacement. Direct readiness returned 503 twelve times and the seeded usage endpoint returned 503 six times. Recovery from the first failed API health sample took 7.531 s. All probes had observed success 9.588 s after deletion began, with unchanged API identity and usage. There was a real interruption in database-backed service.
 
-- Compose recreated the database and restored one matching usage row. Kubernetes replaced the database Pod while the same PV and claim remained Bound. Two HTTP 502 responses occurred on API retries during database recovery. No zero-downtime database guarantee is implied.
-- The probe Service initially had no endpoints. After selector repair the API returned online. One frontend UID changed. The candidate rolled out, reverted and rolled forward. The independent Service sampler saw zero failures in 1,111 requests across the frontend tests.
-- CPU peaked at 402% of the 50m request. The HPA event history recorded 2 → 6 → 2 and the load client reported 1,078,417 successes with no failures. Eight scrape targets were healthy under load, with about 5,952 HTTP requests/s from the Grafana query.
-- The artifact contains a rendered report, dashboards, raw queries and three short browser recordings. A public narrated walkthrough and trusted registry run are separate deliverables.
+All three transitions exercised both image versions. Twelve additional browser sessions under load completed 12 documents, 144 scripts, 24 stylesheets and 12 editor exports. The manifest client separately completed 1,077,543 reads without errors. CPU reached 426% of the Nginx request and the HPA observed 2 → 6 → 4 → 2. Grafana reported 6,075.2 Nginx requests/s during load, including monitoring traffic. These are single-run observations, not service-level guarantees.
 
-## Evidence boundaries
+The [earlier run](https://github.com/Yoruxyv/PixelForge/actions/runs/51711736111) recorded 1,110 successful homepage samples and 1,078,806 successful manifest reads. Two HTTP 502 responses were logged on retries after database replacement. It did not continuously sample API availability or exercise old browser tabs, so its counts cannot quantify a change in outage duration.
 
-- [First hosted run](https://github.com/Yoruxyv/PixelForge/actions/runs/51707127584) on PR head `74a789ac` passed the full application quality gate and Compose recreation/restore. The image scan failed. This is not a successful delivery run.
-- [Second hosted run](https://github.com/Yoruxyv/PixelForge/actions/runs/51708665043) on head `0dfd9d4a` passed the same scan after runtime and dependency updates. Both frontend Pods became Ready and API reads worked. A candidate-only privacy assertion ran too early on the previous revision. Subsequent runs check that rule after each candidate rollout.
-- Native rehearsal on the same implementation used PostgreSQL 16.2, Nginx 1.28.3, FastAPI and Chromium. The API stayed live during DB shutdown, readiness changed 204 → 503 → 204 and the restored usage row matched. The nginx exporter, Prometheus and Grafana returned a nonzero request rate and a higher reading after 80 actual manifest requests. These checks did not exercise Kubernetes controllers.
-- The hosted workflow records the tested revision, images and run URL in the artifact. Review the latest attempt before promoting a revision. The master-only publisher is NOT APPLICABLE to pull requests. Registry delivery remains BLOCKED until an authorized master run succeeds.
+## Assemble a submission
+
+Use [the runbook](../OPERATIONS.md), [delivery checklist](../DELIVERY.md), [Windows guide](../MINIKUBE.md) and [Indonesian narration](walkthrough.md). Preserve the ZIP for the reviewed run. With its files extracted into a clean evidence directory and locked frontend dependencies and Chromium installed, run `node frontend/scripts/report.mjs` from the root. This produces a PDF and editable HTML with the same measurements. Update [report.html](report.html) with confirmed human details before rendering the submission. Export reviewed sources with `git archive --format=zip --output=../PixelForge-source.zip HEAD`. Include the two Dockerfiles, Compose, manifests, CI, monitoring, README, PDF, matched logs, links, screenshots and recordings. Review every archive for private files.
