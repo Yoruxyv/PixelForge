@@ -130,3 +130,16 @@ The hosted run removes one Pod, checks replacement UIDs, rolls forward, undoes a
 For persistent operation, use a dedicated namespace and reviewed RBAC, managed secrets and encryption at rest, tested off-cluster backups, a suitable StorageClass, signed kubelet certificates, authenticated TLS ingress, hardened network boundaries and independently sized resources. Pin both application images by verified digest in a Kustomize overlay. Supply read-only pull credentials from your deployment platform. Configure provider secrets and trusted origins separately. Test restores and coordinate API drain before traffic cutover. The profile makes no multi-node or high-availability guarantee.
 
 Stop port forwards with Ctrl+C. Back up anything valuable before deleting the disposable cluster with `kind delete cluster --name pf-demo`. Confirm using `kind get clusters`. For a dedicated Minikube profile use `minikube delete -p pf-demo` only if you created that profile. Do not delete a shared namespace or run global Docker cleanup. No local cleanup is needed for hosted runs.
+
+### Rollback image cannot start
+
+In the first rehearsal (run 51707127584), the frontend Pods each had one of two containers ready. Events showed the frontend restarting while the exporter remained alive. The API, database and claim were healthy. Replaying the previous revision extraction under the harness's private umask produced mode 0600 for nginx.conf. Docker copied it as root, so the unprivileged Nginx process could not read it. Inspect configuration access before waiting on an HPA with missing CPU data.
+
+```bash
+kubectl -n pixelforge get pods,pvc
+kubectl -n pixelforge get events --sort-by=.metadata.creationTimestamp
+kubectl -n pixelforge logs -l app=frontend -c frontend --previous --tail=15
+docker run --rm --entrypoint sh "$PREVIOUS" -c 'id && ls -l /etc/nginx/nginx.conf && test -r /etc/nginx/nginx.conf'
+```
+
+Use the rollback reference from references.txt for PREVIOUS. The build now explicitly sets 0644 for this public configuration, scopes umask 022 to source extraction and tests readability as the image user. Secrets still use restrictive permissions. Both frontend Pods served requests in the next rehearsal (run 51708665043). The previous revision predates the readiness restriction. Keep the old image on the isolated rehearsal network and verify the private route on each candidate rollout.

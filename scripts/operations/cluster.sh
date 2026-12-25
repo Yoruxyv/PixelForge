@@ -83,7 +83,6 @@ k top pods || kubectl wait apiservice/v1beta1.metrics.k8s.io --for=condition=Ava
 url=http://127.0.0.1:18081
 curl --retry 5 --retry-all-errors -fsS --max-time 5 "$url/api/" | jq -e '.status=="online"'
 curl -fsS "$url/api/usage" | jq -e 'has("uses_remaining")'
-test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/readyz")" = 404
 uid() { k get pod db-0 -o jsonpath='{.metadata.uid}'; }
 binding() { k get pvc data-db-0 -o jsonpath='{.metadata.uid}/{.spec.volumeName}/{.status.phase}'; }
 usage() { k exec -i deployment/backend -- python - "$1" "run-$GITHUB_RUN_ID:upscale" < scripts/operations/usage.py; }
