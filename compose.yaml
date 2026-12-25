@@ -60,7 +60,7 @@ services:
         VITE_DEBUG_API: "false"
     restart: unless-stopped
     ports:
-      - "${PIXELFORGE_FRONTEND_PORT:-8080}:8080"
+      - "${PIXELFORGE_FRONTEND_PORT:-127.0.0.1:8080}:8080"
     depends_on:
       backend:
         condition: service_healthy

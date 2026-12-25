@@ -49,23 +49,30 @@ sed -i '/- --metric-resolution=15s/a\        - --kubelet-insecure-tls' "$work/me
 kubectl apply -f "$work/metrics.yaml"
 cp -r deploy "$work/"
 sed -i 's@ca_file: .*@insecure_skip_verify: true@' "$work/deploy/monitoring/prometheus.yml"
-if [[ -n "$pull_token" ]]; then
-  [[ "$FRONTEND" == ghcr.io/*@sha256:* && "$BACKEND" == ghcr.io/*@sha256:* ]]
-  export DOCKER_CONFIG="$work/docker"
-  mkdir -p "$DOCKER_CONFIG"
-  echo "$pull_token" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-  unset pull_token
-  k create secret generic ghcr --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$DOCKER_CONFIG/config.json"
-  for app in frontend backend; do
+# Exercise the same private-pull overlay on PRs without creating credentials.
+for app in frontend backend; do
     echo "  - target: {kind: Deployment, name: $app}
     patch: |-
       - op: add
         path: /spec/template/spec/imagePullSecrets
         value: [{name: ghcr}]" >> "$work/pulls"
-  done
-  sed -i "/^patches:/r $work/pulls" "$work/deploy/monitoring/kustomization.yaml"
+done
+sed -i "/^patches:/r $work/pulls" "$work/deploy/monitoring/kustomization.yaml"
+kubectl kustomize "$work/deploy/monitoring" > "$work/private.yaml"
+test "$(grep -c 'imagePullSecrets:' "$work/private.yaml")" = 2
+kubectl apply --dry-run=server --validate=strict -f "$work/private.yaml"
+if [[ -n "$pull_token" ]]; then
+  [[ "$FRONTEND" =~ ^ghcr.io/yoruxyv/pixelforge-frontend@sha256:[0-9a-f]{64}$ ]]
+  [[ "$BACKEND" =~ ^ghcr.io/yoruxyv/pixelforge-backend@sha256:[0-9a-f]{64}$ ]]
+  export DOCKER_CONFIG="$work/docker"
+  mkdir -p "$DOCKER_CONFIG"
+  echo "$pull_token" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+  unset pull_token
+  k create secret generic ghcr --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$DOCKER_CONFIG/config.json"
   docker logout ghcr.io
+  rm -f "$DOCKER_CONFIG/config.json"
 else
+  cp deploy/monitoring/kustomization.yaml "$work/deploy/monitoring/kustomization.yaml"
   kind load docker-image --name pf-ci "$FRONTEND" "$BACKEND"
 fi
 PREVIOUS="pixelforge/frontend:$(git rev-parse HEAD^1)"

@@ -22,6 +22,7 @@ const targets = {
 const rows = [];
 let phase = 'before';
 let done = false;
+const errors = [];
 const start = Date.now();
 async function sample(key) {
   const [url, , delay] = targets[key];
@@ -83,6 +84,17 @@ const backend = async () => {
   assert.equal(items.length, 1);
   return [items[0].metadata.uid, items[0].status.containerStatuses[0].restartCount];
 };
+// Observe when the Service stops routing to the still-running API process.
+async function endpoints() {
+  while (phase === 'replacement') {
+    const at = Date.now();
+    const { items } = JSON.parse(await kube('get', 'endpointslice',
+      '-l', 'kubernetes.io/service-name=backend', '-o', 'json'));
+    const ready = items.flatMap(item => item.endpoints ?? []).filter(e => e.conditions.ready).length;
+    appendFileSync('evidence/endpoints.jsonl', JSON.stringify({ at, ready }) + '\n');
+    await sleep(500);
+  }
+}
 const identity = await backend();
 const monitors = Object.keys(targets).map(sample);
 try {
@@ -90,6 +102,7 @@ try {
   assert.ok(recent(start), 'check initial live, readiness and seeded usage responses');
   phase = 'replacement';
   const deleted = Date.now();
+  monitors.push(endpoints().catch(err => { errors.push(err.message); }));
   await kube('delete', 'pod', 'db-0', '--timeout=90s');
   await kube('rollout', 'status', 'statefulset/db', '--timeout=90s');
   const ready = Date.now();
@@ -106,6 +119,7 @@ try {
   assert.ok(existsSync('evidence/stop'), 'monitor deadline');
   assert.deepEqual(await backend(), identity);
 } finally {
+  phase = 'finished';
   done = true;
   await Promise.all(monitors);
   report('availability', rows);
@@ -117,6 +131,7 @@ try {
 const unexpected = rows.filter(r => !valid(r) && !(r.phase === 'replacement' &&
   (['usage','api'].includes(r.key) ? [502,503].includes(r.status) :
     ['quota','ready'].includes(r.key) && r.status === 503)));
+assert.deepEqual(errors, []);
 assert.deepEqual(unexpected, []);
 assert.ok(rows.filter(r => r.key === 'home').length >= 100);
 assert.ok(rows.some(r => r.key === 'usage' && r.phase === 'load'));

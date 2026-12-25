@@ -25,10 +25,9 @@ rollout() {
   pods | jq -c '.items[] | select(.metadata.deletionTimestamp==null) |
     [.metadata.uid, (.spec.containers[] | select(.name=="frontend").image),
     (.status.containerStatuses[] | select(.name=="frontend").imageID)]'
-  # Only the candidate contains the private readiness location.
-  if [[ "$1" == "$FRONTEND" ]]; then
-    test "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' "$url/api/readyz")" = 404
-  fi
+  for path in /api/readyz /api/api/readyz /api/metrics; do
+    test "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' "$url$path")" = 404
+  done
   curl -fsS --max-time 5 "$url/api/" | jq -e '.status=="online"'
 }
 hpa() {
