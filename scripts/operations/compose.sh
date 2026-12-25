@@ -10,6 +10,7 @@ export POSTGRES_DB=pixelforge POSTGRES_USER=pixelforge
 export AZURE_CONNECTION_STRING='' REPLICATE_API_TOKEN='' DISCORD_WEBHOOK_URL=''
 export CLOUDFLARE_TURNSTILE_SECRET_KEY='' VITE_TURNSTILE_SITE_KEY=''
 export PIXELFORGE_FRONTEND_PORT=127.0.0.1:18080
+export ASSET_REVISION="${GITHUB_SHA:-}"
 dc() { docker compose --env-file /dev/null -f compose.yaml -p "$project" "$@"; }
 db() { dc exec -T db "$@"; }
 snapshot() {

@@ -11,6 +11,8 @@ export PATH="$work:$PATH"
 k() { kubectl --context kind-pf-ci -n pixelforge "$@"; }
 cleanup() {
   set +e
+  touch evidence/stop
+  if [[ -n "${monitor:-}" ]]; then wait "$monitor" 2>/dev/null; fi
   k get pods,pvc,svc,hpa -o wide > evidence/status.txt
   k get events --sort-by=.metadata.creationTimestamp > evidence/cluster-events.txt
   k get pv -o wide > evidence/volumes.txt
@@ -57,12 +59,13 @@ else
   kind load docker-image --name pf-ci "$FRONTEND" "$BACKEND"
 fi
 PREVIOUS="pixelforge/frontend:$(git rev-parse HEAD^1)"
-export PREVIOUS
+export PREVIOUS ASSET_REVISION="$GITHUB_SHA"
 # Use the previous app source with the patched runtime. Restrictive umasks
 # otherwise make nginx.conf unreadable by the unprivileged worker.
 git archive HEAD^1 frontend | (umask 022; tar -x -C "$work")
+cp frontend/nginx.conf "$work/frontend/nginx.conf"
 test "$(stat -c %a "$work/frontend/nginx.conf")" = 644
-docker build -f frontend/Dockerfile --label "org.opencontainers.image.revision=$(git rev-parse HEAD^1)" -t "$PREVIOUS" "$work/frontend"
+docker build --build-arg "ASSET_REVISION=$(git rev-parse HEAD^1)" -f frontend/Dockerfile --label "org.opencontainers.image.revision=$(git rev-parse HEAD^1)" -t "$PREVIOUS" "$work/frontend"
 docker run --rm --entrypoint sh "$PREVIOUS" -c 'test -r /etc/nginx/nginx.conf && test -r /usr/share/nginx/html/index.html'
 kind load docker-image --name pf-ci "$PREVIOUS"
 printf '%s\n' "$PREVIOUS" "$FRONTEND" "$BACKEND" | tee evidence/references.txt
@@ -85,17 +88,26 @@ curl --retry 5 --retry-all-errors -fsS --max-time 5 "$url/api/" | jq -e '.status
 curl -fsS "$url/api/usage" | jq -e 'has("uses_remaining")'
 uid() { k get pod db-0 -o jsonpath='{.metadata.uid}'; }
 binding() { k get pvc data-db-0 -o jsonpath='{.metadata.uid}/{.spec.volumeName}/{.status.phase}'; }
-usage() { k exec -i deployment/backend -- python - "$1" "run-$GITHUB_RUN_ID:upscale" < scripts/operations/usage.py; }
+usage() { k exec -i deployment/backend -- python - "$1" "127.0.0.1:upscale" < scripts/operations/usage.py; }
 old=$(uid)
 volume=$(binding)
 usage write
-k delete pod db-0 --timeout=90s
-k rollout status statefulset/db --timeout=180s
+k port-forward deployment/backend 18082:8000 > "$work/api.log" 2>&1 &
+for _ in {1..30}; do
+  if grep -q 'Forwarding from' "$work/api.log"; then break; fi
+  sleep 1
+done
+node scripts/operations/probe.mjs &
+monitor=$!
+while [[ ! -f evidence/recovered.txt ]]; do
+  if ! kill -0 "$monitor" 2>/dev/null; then wait "$monitor"; exit 1; fi
+  sleep 1
+done
 k wait pod/db-0 --for=condition=Ready --timeout=120s
 echo "db $old -> $(uid) claim/PV/phase $volume -> $(binding)"
 [[ "$old" != "$(uid)" && "$volume" == */Bound && "$volume" == "$(binding)" ]]
 usage read
-curl --retry 10 --retry-all-errors --retry-delay 2 -fsS --max-time 6 "$url/api/usage" | jq -e 'has("uses_remaining")'
+curl -fsS --max-time 6 "$url/api/usage" | jq -e 'has("uses_remaining")'
 # Rehearse a broken selector on a diagnostic copy of the API Service.
 diagnose() {
   k create service clusterip probe --tcp=8000:8000
@@ -119,4 +131,7 @@ k port-forward service/prometheus 19090:9090 > "$work/prom.log" 2>&1 &
 k port-forward service/grafana 13000:3000 > "$work/grafana.log" 2>&1 &
 (cd frontend && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium)
 bash scripts/operations/reliability.sh
+touch evidence/stop
+wait "$monitor"
+awk '$2!=200{print;bad++} END{print NR,"HTTP samples,",bad+0,"failures"; exit (NR<100 || bad>0)}' evidence/http.log
 node frontend/scripts/report.mjs

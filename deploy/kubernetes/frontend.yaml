@@ -12,7 +12,7 @@ kind: Deployment
 metadata:
   name: frontend
 spec:
-  minReadySeconds: 5
+  minReadySeconds: 10
   strategy:
     rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
   selector:

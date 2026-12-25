@@ -31,13 +31,6 @@ rollout() {
   fi
   curl -fsS --max-time 5 "$url/api/" | jq -e '.status=="online"'
 }
-sample() {
-  while :; do
-    code=$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' "$url/") || code=failed
-    echo "$(stamp) $code"
-    sleep 0.4
-  done
-}
 hpa() {
   local state
   state=$(k get hpa frontend -o json)
@@ -46,11 +39,7 @@ hpa() {
   count=$(ready | wc -l)
   echo "$(stamp) $1 cpu=$cpu desired=$desired ready=$count" | tee -a evidence/hpa.log
 }
-# A port-forward to one Pod would die with the victim. Sample the actual Service.
-sample > evidence/http.log &
-monitor=$!
 cleanup() {
-  kill "$monitor" 2>/dev/null || true
   if [[ -n "${load:-}" ]]; then kill "$load" 2>/dev/null || true; fi
   k get events --sort-by=.metadata.creationTimestamp > evidence/events.txt
   k describe hpa frontend > evidence/scaling.txt
@@ -71,17 +60,20 @@ comm -13 evidence/before.txt evidence/after.txt | grep .
 test "$(wc -l <evidence/after.txt)" -eq 2
 k wait --for=delete "pod/$victim" --timeout=60s
 stamp
+node scripts/operations/stage-assets.mjs "$PREVIOUS" "$FRONTEND" > "$RUNNER_TEMP/assets.json"
+k patch deployment frontend --patch-file "$RUNNER_TEMP/assets.json"
+rollout "$PREVIOUS"
 previous_id=$(image_id)
-k set image deployment/frontend frontend="$FRONTEND"
+node frontend/scripts/transition.mjs forward
 rollout "$FRONTEND"
 candidate_id=$(image_id)
 [[ "$candidate_id" != "$previous_id" ]]
 stamp
-k rollout undo deployment/frontend
+node frontend/scripts/transition.mjs undo
 rollout "$PREVIOUS"
 [[ "$(image_id)" == "$previous_id" ]]
 stamp
-k set image deployment/frontend frontend="$FRONTEND"
+node frontend/scripts/transition.mjs restore
 rollout "$FRONTEND"
 [[ "$(image_id)" == "$candidate_id" ]]
 stamp
@@ -106,6 +98,9 @@ observe baseline
 go build -o "$RUNNER_TEMP/pf-load" scripts/operations/load.go
 "$RUNNER_TEMP/pf-load" > evidence/load.log &
 load=$!
+touch evidence/loading
+node frontend/scripts/transition.mjs traffic &
+traffic=$!
 (sleep 95 && observe load) &
 capture=$!
 crossed=0
@@ -118,6 +113,8 @@ while kill -0 "$load" 2>/dev/null; do
 done
 wait "$load"
 unset load
+rm evidence/loading
+wait "$traffic"
 wait "$capture"
 cat evidence/load.log
 (( crossed && scaled ))
@@ -129,6 +126,3 @@ done
 (( cpu>=0 && cpu<60 && desired==2 && count==2 ))
 sleep 20
 observe recovery
-kill "$monitor"
-wait "$monitor" || true
-awk '$2!=200{print;bad++} END{print NR,"HTTP samples,",bad+0,"failures"; exit (NR<100 || bad>0)}' evidence/http.log

@@ -17,7 +17,10 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL} \
     VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY} \
     VITE_DEBUG_API=${VITE_DEBUG_API}
 
-RUN npm run build
+ARG ASSET_REVISION=
+RUN if [ -n "$ASSET_REVISION" ]; then \
+      npm run build -- --assetsDir "assets/$ASSET_REVISION"; \
+    else npm run build; fi
 
 FROM nginx:1.30.9-alpine3.24 AS runtime
 

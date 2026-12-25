@@ -55,6 +55,7 @@ services:
       context: ./frontend
       args:
         VITE_API_BASE_URL: /api
+        ASSET_REVISION: ${ASSET_REVISION:-}
         VITE_TURNSTILE_SITE_KEY: ${VITE_TURNSTILE_SITE_KEY:-}
         VITE_DEBUG_API: "false"
     restart: unless-stopped
