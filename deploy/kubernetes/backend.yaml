@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector: {app: backend}
+  ports:
+    - {port: 8000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: backend}
+  template:
+    metadata:
+      labels: {app: backend}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: backend
+          image: pixelforge/backend:local
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          envFrom:
+            - configMapRef: {name: runtime}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: api-db, key: url}
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          startupProbe:
+            httpGet: &live {path: /, port: 8000}
+            periodSeconds: 3
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: *live
+            timeoutSeconds: 4
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8000}
+            timeoutSeconds: 3
+            periodSeconds: 5
+            failureThreshold: 2
