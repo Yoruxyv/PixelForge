@@ -241,7 +241,7 @@ try {
     if (!$job.succeeded -or !$scaled -or !$captured) { throw 'Missing automatic CPU crossing, scale-up or successful load' }
     if (!$traffic.WaitForExit(45000) -or $traffic.ExitCode) { throw 'Browser workload failed' }
     Wait-Baseline recovery
-    Start-Sleep 20
+    Start-Sleep 35
     Save-Dashboard recovery
     New-Item evidence/stop -ItemType File | Out-Null
     if (!$monitor.WaitForExit(20000) -or $monitor.ExitCode) { throw 'Availability gates failed' }

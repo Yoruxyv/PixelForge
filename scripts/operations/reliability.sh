@@ -123,5 +123,11 @@ for _ in {1..50}; do
   sleep 6
 done
 (( cpu>=0 && cpu<60 && desired==2 && count==2 ))
-sleep 20
+# Allow terminating exporters to leave discovery and two fresh scrapes to arrive.
+for _ in {1..30}; do
+  if [[ $(pods | jq '.items | length') == 2 ]]; then break; fi
+  sleep 2
+done
+test "$(pods | jq '.items | length')" = 2
+sleep 35
 observe recovery

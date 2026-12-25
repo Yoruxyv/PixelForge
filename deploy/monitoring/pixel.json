@@ -286,7 +286,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "min by (job) (up)",
+          "expr": "min by (job) ((up{job=\"nginx\"} and on(pod) kube_pod_info{namespace=\"pixelforge\"}) or up{job!=\"nginx\"})",
           "legendFormat": "{{job}}"
         }
       ],
