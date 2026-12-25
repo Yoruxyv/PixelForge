@@ -13,7 +13,7 @@ The script reserves **pixelforge-uas** and refuses to take over an existing prof
 
 ## Watch the rehearsal
 
-The browser opens PixelForge on http://127.0.0.1:18081/ through a Docker loopback mapping to the NodePort, Prometheus on http://127.0.0.1:19090/targets and Grafana on http://127.0.0.1:13000/d/pixelforge/pixelforge-operations. Port 18082 is a direct API diagnostic forward. Avoid sending extra API requests until the test finishes. Use `-NoBrowser` to skip opening tabs while retaining headless verification. For Grafana sign in as **admin**. In another private terminal outside any recording, copy the password and paste it only into the local login. Disable clipboard syncing/history before using these commands.
+The browser opens PixelForge on `http://127.0.0.1:18081/` through a Docker loopback mapping to the NodePort, Prometheus on `http://127.0.0.1:19090/targets` and Grafana on `http://127.0.0.1:13000/d/pixelforge/pixelforge-operations`. Port 18082 is a direct API diagnostic forward. Avoid sending extra API requests until the test finishes. Use `-NoBrowser` to skip opening tabs while retaining headless verification. For Grafana sign in as **admin**. In another private terminal outside any recording, copy the password and paste it only into the local login. Disable clipboard syncing/history before using these commands.
 
 ```powershell
 $lab = Join-Path $env:LOCALAPPDATA 'PixelForge\pixelforge-uas'

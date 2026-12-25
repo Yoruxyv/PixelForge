@@ -333,7 +333,7 @@ The aggregate **Quality gate** passes only when all required checks pass. These 
 
 ### Optional Kubernetes and operations
 
-Use the [operator guide](docs/OPERATIONS.md) for PostgreSQL backup and isolated restore, kind deployment, automatic scaling, recovery tests, CI/CD, Prometheus, Grafana, security, troubleshooting and cleanup. The [acceptance ledger](docs/uas/matrix.md) identifies the evidence for each check. Native development and Docker Compose require no cluster. Hosted PR checks use local images. Trusted master builds publish to GHCR and verify digests in a disposable cluster.
+Native development and Docker Compose work independently of Kubernetes, Prometheus and Grafana. For a deployment rehearsal, use the [operator guide](docs/OPERATIONS.md) or the [Windows Minikube guide](docs/MINIKUBE.md). Both cover storage, application availability, scaling and recovery. See [delivery verification](docs/DELIVERY.md) for the distinction between PR tests and authorized master publication. The hosted cluster is temporary.
 
 ## 🔒 Security Notes
 
