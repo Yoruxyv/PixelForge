@@ -2,7 +2,7 @@
 
 FROM ghcr.io/astral-sh/uv:0.12.1 AS uv
 
-FROM python:3.13.15-slim-bookworm AS build
+FROM python:3.13.18-slim-bookworm AS build
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
@@ -13,13 +13,15 @@ COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
-FROM python:3.13.15-slim-bookworm AS runtime
+FROM python:3.13.18-slim-bookworm AS runtime
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-RUN groupadd --system --gid 10001 pixelforge \
+# The runtime uses only the locked virtualenv. Remove the system pip and its vendored dependencies.
+RUN python -m pip uninstall --yes pip \
+    && groupadd --system --gid 10001 pixelforge \
     && useradd --system --uid 10001 --gid pixelforge --home-dir /app --no-create-home pixelforge
 
 WORKDIR /app

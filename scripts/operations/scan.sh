@@ -13,5 +13,6 @@ for app in frontend backend; do
   [[ -n "$user" && "$user" != root && "$user" != 0 ]]
   "$dir/trivy" image --image-src docker --scanners vuln --severity CRITICAL \
     --ignore-unfixed --no-progress --exit-code 1 --output "evidence/$app.txt" "$ref" || rc=1
+  if [[ -f "evidence/$app.txt" ]]; then cat "evidence/$app.txt"; fi
 done
 exit "$rc"

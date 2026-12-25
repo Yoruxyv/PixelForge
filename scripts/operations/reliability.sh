@@ -14,8 +14,7 @@ rollout() {
   k get deployment frontend -o json | jq -e --arg ref "$1" '
     .spec.template.spec.containers[] | select(.name=="frontend").image==$ref'
   pods | jq -e --arg ref "$1" '
-    [.items[] | select(.metadata.deletionTimestamp==null) |
-    .] |
+    [.items[] | select(.metadata.deletionTimestamp==null)] |
     length>=2 and all(.[]; any(.spec.containers[]; .name=="frontend" and .image==$ref) and
       any(.status.containerStatuses[]; .name=="frontend" and .ready and .imageID!=""))'
   pods | jq -c '.items[] | [.metadata.uid,.spec.containers[0].image,.status.containerStatuses[].imageID]'

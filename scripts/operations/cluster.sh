@@ -14,6 +14,8 @@ cleanup() {
   k get pods,pvc,svc,hpa -o wide > evidence/status.txt
   k get events --sort-by=.metadata.creationTimestamp > evidence/cluster-events.txt
   k get pv -o wide > evidence/volumes.txt
+  cat evidence/status.txt
+  k logs -l app=frontend -c frontend --tail=15 --prefix 2>&1 | tail -40
   kind delete cluster --name pf-ci
   rm -rf "$work"
 }
@@ -56,8 +58,12 @@ else
 fi
 PREVIOUS="pixelforge/frontend:$(git rev-parse HEAD^1)"
 export PREVIOUS
-git archive HEAD^1 frontend | tar -x -C "$work"
-docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD^1)" -t "$PREVIOUS" "$work/frontend"
+# Use the previous app source with the patched runtime. Restrictive umasks
+# otherwise make nginx.conf unreadable by the unprivileged worker.
+git archive HEAD^1 frontend | (umask 022; tar -x -C "$work")
+test "$(stat -c %a "$work/frontend/nginx.conf")" = 644
+docker build -f frontend/Dockerfile --label "org.opencontainers.image.revision=$(git rev-parse HEAD^1)" -t "$PREVIOUS" "$work/frontend"
+docker run --rm --entrypoint sh "$PREVIOUS" -c 'test -r /etc/nginx/nginx.conf && test -r /usr/share/nginx/html/index.html'
 kind load docker-image --name pf-ci "$PREVIOUS"
 printf '%s\n' "$PREVIOUS" "$FRONTEND" "$BACKEND" | tee evidence/references.txt
 kubectl kustomize "$work/deploy/monitoring" |
