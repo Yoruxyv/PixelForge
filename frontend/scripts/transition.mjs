@@ -50,11 +50,14 @@ async function home(label, expected) {
   record.revision = src.split('/')[2];
   if (expected) assert.equal(record.revision, expected);
   assert.ok(record.assets.some(path => path.endsWith('.css')));
+  assert.ok(!record.assets.some(path => path.includes('/ImageEditor-')), 'editor must still be lazy');
+  record.homeReady = new Date().toISOString();
   return { page, record };
 }
 
 async function edit({ page, record }) {
   const started = Date.now();
+  record.editorOpened = new Date(started).toISOString();
   await page.getByRole('link', { name: 'Enter the image editor' }).click();
   await page.locator('input[type=file]').setInputFiles('frontend/e2e/fixtures/color-grid.jpg');
   const preview = page.getByAltText('Edited preview');
@@ -71,6 +74,7 @@ async function edit({ page, record }) {
   assert.ok(record.assets.some(path => path.includes('/ImageEditor-') && path.endsWith('.js')));
   assert.ok(record.assets.every(path => path.startsWith('/assets/' + record.revision + '/')));
   record.exported = true;
+  record.completed = new Date().toISOString();
   samples.push({ kind: 'edit-export', ms: Date.now() - started });
   await page.close();
 }
